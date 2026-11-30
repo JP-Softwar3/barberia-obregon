@@ -1,0 +1,332 @@
+/* Utilidades compartidas: íconos, API, avisos, ventanas y formatos de fecha. */
+(() => {
+  'use strict';
+
+  const P = {
+    'chevron-left': '<path d="m15 18-6-6 6-6"/>',
+    'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+    'chevron-up': '<path d="m18 15-6-6-6 6"/>',
+    'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    sliders: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+    external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
+    message: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    'circle-x': '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+    ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+    undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+    trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+    pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+    camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+    scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
+    'zoom-in': '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/>',
+    'zoom-out': '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    'arrow-left': '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+    home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    list: '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>',
+    shuffle: '<path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/>',
+    'user-plus': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/>',
+    'layout-list': '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><path d="M14 4h7"/><path d="M14 9h7"/><path d="M14 15h7"/><path d="M14 20h7"/>',
+    timeline: '<path d="M3 6h7"/><path d="M8 12h10"/><path d="M5 18h9"/><path d="M14 3v18"/>',
+    store: '<path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M2 7h20v3a2 2 0 0 1-2 2 2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/>',
+    'map-pin': '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+    'calendar-plus': '<path d="M21 13V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8"/><path d="M3 10h18"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M19 16v6"/><path d="M16 19h6"/>',
+  };
+  const icon = (name, size = 18) =>
+    `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
+
+  const BASE = document.body.dataset.base || '';
+  const CSRF = document.querySelector('meta[name="csrf"]')?.content || '';
+
+  async function api(path, { body, method } = {}) {
+    const opts = {
+      method: method || (body ? 'POST' : 'GET'),
+      headers: { 'X-CSRF-Token': CSRF, Accept: 'application/json' },
+      credentials: 'same-origin',
+    };
+    if (body instanceof FormData) opts.body = body;
+    else if (body) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    let res;
+    try {
+      res = await fetch(BASE + path, opts);
+    } catch {
+      throw new Error('Sin conexión. Revisa tu internet e inténtalo de nuevo.');
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* respuesta no JSON */ }
+    if (res.status === 401 && path.startsWith('/api/admin')) {
+      location.href = BASE + '/admin/login';
+    }
+    if (!res.ok || !data || data.ok === false) {
+      throw new Error(data?.error || 'Ocurrió un error inesperado. Intenta de nuevo.');
+    }
+    return data;
+  }
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad = (n) => String(n).padStart(2, '0');
+  const hm = (m) => pad(Math.floor(m / 60)) + ':' + pad(Math.round(m % 60));
+  const toMin = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+  const label12 = (m) => {
+    m = Math.floor(m);
+    const h = Math.floor(m / 60) % 24;
+    return `${h % 12 || 12}:${pad(m % 60)} ${h < 12 ? 'am' : 'pm'}`;
+  };
+  const hourLabel = (h) => `${h % 12 || 12} ${h % 24 < 12 ? 'am' : 'pm'}`;
+
+  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const parseDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const fmtDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const addDays = (s, n) => { const d = parseDate(s); d.setDate(d.getDate() + n); return fmtDate(d); };
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const longDate = (s) => { const d = parseDate(s); return `${cap(DIAS[d.getDay()])} ${d.getDate()} de ${MESES[d.getMonth()]}`; };
+
+  // ---------- Avisos ----------
+  function toast(msg, type = 'ok', ms = 3200, action = null) {
+    let box = document.getElementById('toasts');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'toasts';
+      box.className = 'toasts';
+      document.body.appendChild(box);
+    }
+    const ic = { ok: 'check', error: 'x', accent: 'calendar-plus', info: 'info' }[type] || 'info';
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    el.innerHTML = `${icon(ic, 16)}<span class="msg">${esc(msg)}</span>`;
+    if (!action) el.style.paddingRight = '16px';
+    const dismiss = () => { el.classList.add('out'); setTimeout(() => el.remove(), 220); };
+    if (action) {
+      const b = document.createElement('button');
+      b.className = 'btn btn-primary btn-sm';
+      b.textContent = action.label;
+      b.addEventListener('click', () => { dismiss(); action.run(); });
+      el.appendChild(b);
+    }
+    box.appendChild(el);
+    setTimeout(dismiss, ms);
+  }
+
+  // ---------- Ventanas (modal y panel lateral) ----------
+  let openCount = 0;
+  function overlay({ title = '', body = '', footer = '', drawer = false, wide = false, className = '' }) {
+    const wrap = document.createElement('div');
+    wrap.className = 'overlay' + (drawer ? ' is-drawer' : '');
+    const panelCls = (drawer ? 'drawer' : 'modal') + ' glass ' + className;
+    wrap.innerHTML = drawer
+      ? `<div class="overlay-bg" data-close></div><aside class="${panelCls}" role="dialog" aria-modal="true" aria-label="${esc(title)}">${body}</aside>`
+      : `<div class="overlay-bg" data-close></div>
+         <div class="${panelCls}" role="dialog" aria-modal="true" aria-label="${esc(title)}" ${wide ? 'style="width:min(720px,100%)"' : ''}>
+           <header class="modal-head"><h2>${title}</h2><button class="icon-btn sm" data-close aria-label="Cerrar">${icon('x')}</button></header>
+           <div class="modal-body">${body}</div>
+           ${footer ? `<footer class="modal-foot">${footer}</footer>` : ''}
+         </div>`;
+    document.body.appendChild(wrap);
+    openCount++;
+    const prevFocus = document.activeElement;
+    requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.add('open')));
+
+    let closed = false;
+    const api = {
+      el: wrap,
+      onClose: null,
+      close() {
+        if (closed) return;
+        closed = true;
+        openCount--;
+        document.removeEventListener('keydown', onKey);
+        wrap.classList.remove('open');
+        setTimeout(() => wrap.remove(), 320);
+        prevFocus?.focus?.({ preventScroll: true });
+        api.onClose?.();
+      },
+    };
+    const onKey = (e) => { if (e.key === 'Escape' && wrap === document.querySelector('.overlay:last-of-type')) api.close(); };
+    document.addEventListener('keydown', onKey);
+    wrap.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) api.close(); });
+    setTimeout(() => wrap.querySelector('[autofocus], input:not([type=hidden]):not([type=file]), select, textarea, button:not([data-close])')?.focus({ preventScroll: true }), 60);
+    return api;
+  }
+
+  function confirmDialog(message, { title = '¿Estás seguro?', ok = 'Confirmar', danger = false } = {}) {
+    return new Promise((resolve) => {
+      let answered = false;
+      const m = overlay({
+        title,
+        body: `<p class="muted" style="margin:0;line-height:1.6">${esc(message)}</p>`,
+        footer: `<span class="spacer"></span><button class="btn" data-close>Volver</button><button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-ok autofocus>${esc(ok)}</button>`,
+      });
+      m.onClose = () => { if (!answered) resolve(false); };
+      m.el.querySelector('[data-ok]').addEventListener('click', () => { answered = true; resolve(true); m.close(); });
+    });
+  }
+
+  /**
+   * Píldora negra que viaja de una opción a otra (como el menú de DelfinTools):
+   * sólo el fondo se desliza; textos e íconos se quedan quietos y cambian de color.
+   */
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const PILL_MS = 300;
+  function slidePill(group, from, to, done) {
+    const finish = () => {
+      from?.classList.remove('on', 'soltando');
+      to.classList.remove('llegando');
+      to.classList.add('on');
+      done?.();
+    };
+    if (!from || from === to || reduceMotion || !group) { finish(); return; }
+    const base = group.getBoundingClientRect();
+    const r0 = from.getBoundingClientRect(), r1 = to.getBoundingClientRect();
+    const p = document.createElement('span');
+    p.className = 'pildora-movil';
+    p.setAttribute('aria-hidden', 'true');
+    p.style.cssText = `left:${r0.left - base.left + group.scrollLeft}px;top:${r0.top - base.top + group.scrollTop}px;` +
+      `width:${r0.width}px;height:${r0.height}px;border-radius:${getComputedStyle(from).borderRadius}`;
+    group.appendChild(p);
+    from.classList.add('soltando');
+    p.getBoundingClientRect(); // fija el punto de partida
+    p.style.transform = `translate(${r1.left - r0.left}px, ${r1.top - r0.top}px)`;
+    p.style.width = r1.width + 'px';
+    p.style.height = r1.height + 'px';
+    to.classList.add('llegando');
+    setTimeout(() => { p.remove(); finish(); }, PILL_MS);
+  }
+
+  // ---------- Listas desplegables con diseño propio ----------
+  // Se monta sobre el <select> nativo (que sigue guardando el valor) o sobre
+  // un campo de texto (combo: se elige de la lista o se escribe).
+  let openDD = null;
+  function closeDD() { openDD?.(); }
+  document.addEventListener('pointerdown', (e) => { if (openDD && !e.target.closest('.dd-pop, .dd')) closeDD(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openDD) { e.stopPropagation(); closeDD(); } }, true);
+  addEventListener('resize', closeDD);
+  document.addEventListener('scroll', (e) => { if (openDD && !e.target.closest?.('.dd-pop')) closeDD(); }, true);
+
+  /** Abre la lista bajo (o sobre) el ancla. items: [{label, value, disabled}] */
+  function popList(anchor, items, current, onPick) {
+    closeDD();
+    const pop = document.createElement('div');
+    pop.className = 'dd-pop';
+    pop.setAttribute('role', 'listbox');
+    pop.innerHTML = items.map((it, i) => `<button type="button" class="dd-opt ${String(it.value) === String(current) ? 'on' : ''}" data-i="${i}" role="option"
+      aria-selected="${String(it.value) === String(current)}" ${it.disabled ? 'disabled' : ''}><span>${esc(it.label)}</span>${String(it.value) === String(current) ? icon('check', 15) : ''}</button>`).join('');
+    document.body.appendChild(pop);
+    const r = anchor.getBoundingClientRect();
+    const w = Math.max(r.width, 180);
+    const h = Math.min(pop.scrollHeight, 288);
+    pop.style.width = w + 'px';
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+    if (innerHeight - r.bottom < h + 16 && r.top > innerHeight - r.bottom) { pop.style.top = (r.top - h - 6) + 'px'; pop.classList.add('up'); }
+    else pop.style.top = (r.bottom + 6) + 'px';
+    const on = pop.querySelector('.on');
+    if (on) pop.scrollTop = on.offsetTop - h / 2 + on.offsetHeight / 2;
+    requestAnimationFrame(() => pop.classList.add('open'));
+    anchor.closest('.dd')?.classList.add('open');
+    pop.addEventListener('click', (e) => {
+      const b = e.target.closest('.dd-opt');
+      if (!b || b.disabled) return;
+      onPick(items[+b.dataset.i]);
+      closeDD();
+    });
+    openDD = () => {
+      openDD = null;
+      anchor.closest('.dd')?.classList.remove('open');
+      pop.classList.remove('open');
+      setTimeout(() => pop.remove(), 160);
+    };
+  }
+
+  function enhanceSelect(sel) {
+    if (sel._dd) { sel._dd.sync(); return sel._dd; }
+    const wrap = document.createElement('div');
+    wrap.className = 'dd';
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+    sel.classList.add('dd-native');
+    sel.tabIndex = -1;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dd-btn';
+    btn.setAttribute('aria-haspopup', 'listbox');
+    if (sel.getAttribute('aria-label')) btn.setAttribute('aria-label', sel.getAttribute('aria-label'));
+    btn.innerHTML = `${sel.dataset.icon ? icon(sel.dataset.icon, 17) : ''}<span class="dd-val"></span>${icon('chevron-down', 16)}`;
+    wrap.appendChild(btn);
+    const sync = () => {
+      const o = sel.options[sel.selectedIndex];
+      btn.querySelector('.dd-val').textContent = o ? o.text : '';
+      btn.disabled = sel.disabled;
+    };
+    btn.addEventListener('click', () => {
+      if (wrap.classList.contains('open')) return closeDD();
+      const items = [...sel.options].map((o) => ({ label: o.text, value: o.value, disabled: o.disabled }));
+      popList(btn, items, sel.value, (it) => {
+        sel.value = it.value;
+        sync();
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
+    sel.addEventListener('change', sync);
+    sync();
+    sel._dd = { sync };
+    return sel._dd;
+  }
+  const enhanceSelects = (root = document) => root.querySelectorAll('select').forEach(enhanceSelect);
+
+  /** Campo donde se escribe o se elige de una lista (p. ej. minutos). */
+  function enhanceCombo(input, values, unit = '') {
+    if (input._dd) return input._dd;
+    const wrap = document.createElement('div');
+    wrap.className = 'dd combo';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    input.classList.add('dd-input');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dd-btn';
+    btn.tabIndex = -1;
+    btn.setAttribute('aria-label', 'Elegir de la lista');
+    btn.innerHTML = `${unit ? `<span class="dd-unit">${esc(unit)}</span>` : ''}${icon('chevron-down', 16)}`;
+    wrap.appendChild(btn);
+    btn.addEventListener('click', () => {
+      if (wrap.classList.contains('open')) return closeDD();
+      popList(wrap, values.map((v) => ({ label: `${v}${unit ? ' ' + unit : ''}`, value: v })), input.value, (it) => {
+        input.value = it.value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
+    input._dd = { wrap };
+    return input._dd;
+  }
+
+  const avatar = (b, cls = '') =>
+    `<span class="avatar ${cls}" style="--c:${esc(b.color)}"><span class="ph">${b.photo ? `<img src="${esc(b.photo)}" alt="" loading="lazy">` : esc(b.initials)}</span></span>`;
+
+  const waLink = (phone, cc) => {
+    const d = String(phone || '').replace(/\D/g, '');
+    if (!d) return '';
+    return 'https://wa.me/' + (d.length === 10 ? (cc || '52') + d : d);
+  };
+
+  window.UI = {
+    icon, api, esc, pad, hm, toMin, label12, hourLabel, parseDate, fmtDate, addDays, longDate, cap,
+    toast, overlay, confirmDialog, avatar, waLink, slidePill, enhanceSelects, enhanceSelect, enhanceCombo, closeDD, BASE, CSRF,
+    get openCount() { return openCount; },
+  };
+})();
