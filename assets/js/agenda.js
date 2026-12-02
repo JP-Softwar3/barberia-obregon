@@ -15,7 +15,8 @@
   const DAY_NAMES = { 0: 'Domingo', 1: 'Lunes', 2: 'Martes', 3: 'Miércoles', 4: 'Jueves', 5: 'Viernes', 6: 'Sábado' };
   const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-  const SECTIONS = ['home', 'agenda', 'settings', 'barbers', 'appt'];
+  const SECTIONS = ['home', 'barbers', 'agenda', 'share', 'settings', 'appt'];
+  const SVC = { corte: 'Corte', barba: 'Barba', ambos: 'Corte + barba' };
   const EASE = 'cubic-bezier(.4, 0, .2, 1)';
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const hrs = (m) => { const h = Math.round((m / 60) * 10) / 10; return (Number.isInteger(h) ? h : h.toFixed(1)) + 'h'; };
@@ -175,7 +176,7 @@
         return `<li class="ibx-item ${urgent ? 'urgent' : ''}">
           <div class="ibx-top" data-open="${a.id}">
             <span class="tm"><b>${s12(a.start_min)}</b><small>${esc(a.day_label)}</small></span>
-            <span class="t"><b>${esc(a.name)}</b><small>${a.barber_id ? esc(a.barber_name || '') : 'Por asignar'}
+            <span class="t"><b>${esc(a.name)}</b><small>${a.service ? SVC[a.service] + ' · ' : ''}${a.barber_id ? esc(a.barber_name || '') : 'Por asignar'}
               <span class="tag ${urgent ? 'warn' : ''}">${leftTxt}</span>${a.confirm_sent ? '<span class="tag ok">Mensaje enviado</span>' : ''}</small></span>
           </div>
           <div class="ibx-actions">
@@ -184,51 +185,55 @@
           </div></li>`;
       }).join('')}</ul>`;
 
-    // 3. Quién sigue (hoy)
-    $('#boxNext').innerHTML = `<h3>Quién sigue<span class="grow"></span></h3><div class="sub">Hoy</div>
-      ${ib.next.length ? `<ul class="nextlist">${ib.next.map((a) => {
+    // 3. Quién sigue (hoy, después de la próxima)
+    const after = ib.next.slice(1);
+    $('#boxNext').hidden = !after.length;
+    $('#boxNext').innerHTML = `<h3>Quién sigue<span class="grow"></span></h3><div class="sub">Hoy, después de la próxima</div>
+      ${after.length ? `<ul class="nextlist">${after.map((a) => {
         const b = a.barber_id ? barberById(a.barber_id) || { name: a.barber_name, initials: '', color: '#a1a1aa' } : PENDING;
         const live = minsLeft(a) <= 0;
         return `<li><button class="nx-row ${live ? 'live' : ''}" type="button" data-open="${a.id}">
           <span class="tm"><b>${s12(a.start_min)}</b><span>${ampm(a.start_min)}</span></span>
-          <span class="t"><b>${esc(a.name)}</b><small>${a.barber_id ? avatar(b, 'xs') : icon('shuffle', 13)}${esc(b.name)}</small></span>
+          <span class="t"><b>${esc(a.name)}</b><small>${a.barber_id ? avatar(b, 'xs') : icon('shuffle', 13)}${esc(b.name)}${a.service ? ' · ' + SVC[a.service] : ''}</small></span>
           ${icon('chevron-right', 16)}</button></li>`;
-      }).join('')}</ul>` : '<p class="nx-empty">No hay más citas por hoy.</p>'}`;
+      }).join('')}</ul>` : ''}`;
 
-    // Números del día seleccionado y quién tiene espacio
+    // Próxima cita (grande) y números del día
+    const nx = ib.next[0];
+    const inTxt = (m) => (m <= 0 ? 'en curso' : m >= 60 ? `en ${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}` : `en ${m} min`);
+    $('#nextCard').innerHTML = nx
+      ? `<button class="next-card" type="button" data-open="${nx.id}"><small>Próxima cita · ${inTxt(minsLeft(nx))}</small>
+          <span class="big-t">${label12(nx.start_min)}</span><b>${esc(nx.name)}${nx.service ? ' · ' + SVC[nx.service] : ''}</b>
+          <small>${nx.barber_id ? 'con ' + esc(nx.barber_name || '') : 'Por asignar'}</small></button>`
+      : `<div class="next-card"><small>Próxima cita</small><span class="big-t sm">Sin más citas hoy</span>
+          <button class="mini-link light" type="button" data-goshare>Comparte tu enlace para recibir reservas</button></div>`;
+
     const isToday = d.date === n.date;
     const citas = d.appointments.filter((a) => a.kind === 'cita');
-    const done = citas.filter((a) => a.status === 'completada').length;
-    const pending = citas.filter((a) => a.status === 'confirmada');
-    let avail = 0;
-    const room = [];
-    d.rows.forEach((r) => {
-      if (!r.window || r.hidden || r.id === 0) return;
+    const booked = citas.reduce((s, a) => s + a.duration, 0);
+    const dayWord = isToday ? 'hoy' : 'ese día';
+    $('#stats').innerHTML = `
+      <div class="stat"><b>${citas.length}</b><small>Citas ${dayWord}</small></div>
+      <div class="stat"><b>${ib.unconfirmed.length}</b><small>Por confirmar</small></div>
+      <div class="stat"><b>${citas.filter((a) => a.confirmed || a.status === 'completada').length}</b><small>Confirmadas ${dayWord}</small></div>
+      <div class="stat"><b>${hrs(booked)}</b><small>Ocupadas ${dayWord}</small></div>`;
+
+    const rows = d.rows.filter((r) => r.window && !r.hidden && r.id !== 0).map((r) => {
       let a = r.window[1] - r.window[0];
       if (r.break) a -= Math.max(0, Math.min(r.break[1], r.window[1]) - Math.max(r.break[0], r.window[0]));
-      avail += a;
-      const used = d.appointments.filter((x) => x.barber_id === r.id).reduce((s, x) => s + x.duration, 0);
-      let left = Math.max(0, a - used);
-      if (isToday) left = Math.max(0, Math.min(left, r.window[1] - Math.max(n.min, r.window[0])));
-      if (d.date < n.date) left = 0;
-      const count = citas.filter((x) => x.barber_id === r.id).length;
-      room.push({ r, left, count, pct: a ? Math.min(100, Math.round((used / a) * 100)) : 0 });
+      const mine = citas.filter((x) => x.barber_id === r.id);
+      const used = mine.reduce((s, x) => s + x.duration, 0);
+      return { r, count: mine.length, pct: a ? Math.min(100, Math.round((used / a) * 100)) : 0 };
     });
-    const booked = citas.reduce((s, a) => s + a.duration, 0);
-    const occ = avail ? Math.round((booked / avail) * 100) : 0;
-    $('#numbers').innerHTML = `<h3>${UI.cap(longDate(d.date).split(' ')[0])} en números</h3><div class="sub">${isToday ? 'Hoy' : esc(longDate(d.date))}</div>
-      <div class="big"><div class="k">Horas agendadas</div><div class="v">${hrs(booked)}</div><div class="s">de ${hrs(avail)} (${occ}%)</div></div>
-      <div class="minis">
-        <div class="mini"><div class="k">Citas</div><div class="v">${citas.length}</div></div>
-        <div class="mini"><div class="k">Por atender</div><div class="v">${pending.length}</div></div>
-        <div class="mini"><div class="k">Completadas</div><div class="v">${done}</div></div>
-        <div class="mini"><div class="k">Sin confirmar</div><div class="v">${citas.filter((a) => !a.confirmed && a.status === 'confirmada').length}</div></div>
-      </div>`;
-    room.sort((a, b) => a.count - b.count || b.left - a.left);
-    $('#room').innerHTML = `<h3>Aún con espacio</h3><div class="sub">Quien tiene menos clientes va primero</div>
-      ${room.length ? `<ul class="room">${room.map(({ r, left, count, pct }) => `<li>${avatar(r)}<div class="t"><b>${esc(r.name)}</b>
-        <small>${count} ${count === 1 ? 'cliente' : 'clientes'} · ${left ? hrs(left) + ' libres' : 'lleno'}</small></div>
-        <span class="bar"><b style="width:${pct}%"></b></span></li>`).join('')}</ul>` : '<p class="nx-empty">Nadie trabaja este día.</p>'}`;
+    $('#perBarber').innerHTML = `<h3>${isToday ? 'Hoy' : UI.cap(longDate(d.date))} por barbero</h3><div class="sub">Qué tan lleno va cada uno</div>
+      ${rows.length ? `<ul class="room">${rows.map(({ r, count, pct }) => `<li data-who="${r.id}">${avatar(r)}<div class="t">
+        <div class="tr"><b>${esc(r.name)}</b><small>${count} ${count === 1 ? 'cita' : 'citas'} · ${pct}%</small></div>
+        <span class="bar"><b style="width:${pct}%"></b></span></div></li>`).join('')}</ul>` : '<p class="nx-empty">Nadie trabaja este día.</p>'}`;
+
+    const badge = $('#navBadge');
+    const pend = ib.unconfirmed.length + ib.unassigned.length;
+    badge.hidden = !pend;
+    badge.textContent = pend > 99 ? '99+' : pend;
   }
 
   $('[data-section="home"]').addEventListener('click', async (e) => {
@@ -238,7 +243,7 @@
       const a = inboxAppt(+asg.dataset.assign);
       const b = barberById(+asg.dataset.barber);
       try {
-        await api('/api/admin/appointments', { body: { ...payloadOf(a, a.date), barber_id: b.id, duration: b.duration || a.duration } });
+        await api('/api/admin/appointments', { body: { ...payloadOf(a, a.date), barber_id: b.id, duration: durFor(b.id, a.service || 'corte') || a.duration } });
         toast(`${first(a.name)} → ${b.name}`, 'ok', 6000, {
           label: 'Deshacer',
           run: async () => { await api('/api/admin/appointments', { body: payloadOf(a, a.date) }).catch((err) => toast(err.message, 'error')); load({ silent: true }); },
@@ -252,6 +257,14 @@
     const conf = e.target.closest('[data-confirm]');
     if (conf) { conf.disabled = true; confirmAppt(inboxAppt(+conf.dataset.confirm)); return; }
     if (e.target.closest('[data-notify]')) { await Notification.requestPermission(); renderHome(); return; }
+    if (e.target.closest('[data-goshare]')) return showSection('share');
+    const who = e.target.closest('[data-who]');
+    if (who) {
+      state.filter = +who.dataset.who;
+      localStorage.setItem('agenda.filter', String(state.filter));
+      renderWho();
+      return showSection('agenda');
+    }
     const op = e.target.closest('[data-open]');
     if (op) openAppt(inboxAppt(+op.dataset.open));
   });
@@ -391,7 +404,7 @@
       const live = isToday && a.status === 'confirmada' && a.kind === 'cita' && a.barber_id !== 0 && n.min >= a.start_min && n.min < a.end_min;
       const cls = ['al-card', 'k-' + a.kind, 's-' + a.status, a.barber_id === 0 ? 'is-pending' : '', live ? 'is-live' : ''].join(' ');
       const title = a.kind === 'bloqueo' ? a.notes || 'Horario bloqueado' : a.name;
-      const sub = `${s12(a.start_min)}–${s12(a.end_min)} · ${a.duration} min${a.kind === 'cita' && a.notes ? ' · ' + a.notes : ''}`;
+      const sub = `${a.kind === 'cita' && a.service ? SVC[a.service] + ' · ' : ''}${s12(a.start_min)}–${s12(a.end_min)} · ${a.duration} min${a.kind === 'cita' && a.notes ? ' · ' + a.notes : ''}`;
       const badge = a.barber_id === 0 ? '<span class="badge line">Por asignar</span>'
         : a.status === 'no_asistio' ? '<span class="badge danger">No vino</span>'
         : live ? '<span class="badge" style="background:rgba(255,255,255,.14);color:#fff">En curso</span>'
@@ -627,8 +640,16 @@
 
   const payloadOf = (a, date = state.data.date) => ({
     id: a.id, barber_id: a.barber_id, date: a.date || date, start: hm(a.start_min), duration: a.duration,
-    kind: a.kind, name: a.name, phone: a.phone, notes: a.notes, status: a.status,
+    kind: a.kind, service: a.service, name: a.name, phone: a.phone, notes: a.notes, status: a.status,
   });
+  /** Minutos del servicio con ese barbero (0 = por asignar: tiempos generales). */
+  function durFor(barberId, svc = 'corte') {
+    const b = barberId ? barberById(barberId) : null;
+    if (b?.durations) return b.durations[svc];
+    const corte = +state.settings.default_duration || 30, barba = +state.settings.barba_duration || 20;
+    return svc === 'barba' ? barba : svc === 'ambos' ? corte + barba : corte;
+  }
+  const phoneFmt = (p) => { p = String(p || '').replace(/\D/g, ''); return p.length === 10 ? `${p.slice(0, 3)} ${p.slice(3, 6)} ${p.slice(6)}` : p; };
 
   // =====================================================================
   //  Apartado de la cita (detalle o nueva)
@@ -670,9 +691,12 @@
       kind: 'cita', barber_id: presetBarber === 0 || barbers.some((b) => b.id === presetBarber) ? presetBarber : barbers[0].id,
       start_min: preset.start_min ?? defaultStart(), name: '', phone: '', notes: '', status: 'confirmada', date: d.date,
     };
-    if (v.duration == null) v.duration = barberById(v.barber_id)?.duration || d.default_duration;
+    let svc = v.service || 'corte';
+    if (v.duration == null) v.duration = durFor(v.barber_id, svc) || d.default_duration;
     const date = v.date || d.date;
     const b = v.barber_id === 0 ? PENDING : barberById(v.barber_id) || barbers[0];
+    // Cita existente con barbero: primero se ve el resumen; "Editar" abre el formulario
+    const readMode = !!a && a.kind === 'cita' && a.barber_id !== 0;
 
     $('#apptHead').innerHTML = `<button class="icon-btn line" type="button" data-back aria-label="Volver">${icon('arrow-left')}</button>
       <h1>${isNew ? 'Nueva cita' : v.kind === 'bloqueo' ? 'Horario bloqueado' : esc(v.name)}</h1>`;
@@ -688,6 +712,14 @@
       const av = a.barber_id === 0 ? `<span class="avatar pending nodot"><span class="ph">${icon('shuffle', 15)}</span></span>` : avatar(b);
       top += `<div class="appt-head">${av}<div class="t"><b>${label12(a.start_min)} – ${label12(a.end_min)}</b>
         <span>${esc(UI.cap(longDate(date)))} · ${esc(b.name)}</span></div>${a.kind === 'cita' ? badge : ''}</div>`;
+      if (a.kind === 'cita') {
+        top += `<dl class="sum appt-sum">
+          <div><dt>Servicio</dt><dd>${a.service ? SVC[a.service] : 'Cita'} · ${a.duration} min</dd></div>
+          ${a.phone ? `<div><dt>Teléfono</dt><dd class="tnum">${esc(phoneFmt(a.phone))}</dd></div>` : ''}
+          ${a.notes ? `<div><dt>Notas</dt><dd>${esc(a.notes)}</dd></div>` : ''}
+          <div><dt>Origen</dt><dd>${a.source === 'cliente' ? 'Reservó en línea' : 'Agendada en el panel'}</dd></div>
+        </dl>`;
+      }
       if (a.kind === 'cita' && a.status === 'confirmada' && !a.confirmed) {
         top += `<div class="confirm-box"><b>Esta cita aún no está confirmada</b>
           <p>${a.phone ? 'Mándale el mensaje y cuando te responda toca "Confirmar".' : 'No dejó teléfono. Confírmala cuando llegue.'}</p>
@@ -719,12 +751,15 @@
       barbers.map((x) => `<option value="${x.id}" ${x.id === v.barber_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
     $('#apptBody').innerHTML = `<div class="enter">
       ${top ? `<div class="card">${top}</div>` : ''}
-      <form class="card form" id="apptForm" autocomplete="off" novalidate>
-        ${isNew ? `<div class="seg" role="radiogroup" aria-label="Tipo">
+      <form class="card form" id="apptForm" autocomplete="off" novalidate ${readMode ? 'hidden' : ''}>
+        ${readMode ? '<div class="section-t">Editar cita</div>' : ''}
+        ${isNew ? `<div class="seg kind-seg" role="radiogroup" aria-label="Tipo">
           <button type="button" class="on" data-kind="cita" role="radio" aria-checked="true">Cita</button>
           <button type="button" data-kind="bloqueo" role="radio" aria-checked="false">Bloquear horario</button></div>` : ''}
         <label class="field only-cita" ${v.kind === 'bloqueo' ? 'hidden' : ''}><span>Cliente</span><input name="name" value="${esc(v.name)}" placeholder="Nombre del cliente" maxlength="120"></label>
         <label class="field only-cita" ${v.kind === 'bloqueo' ? 'hidden' : ''}><span>Teléfono</span><input name="phone" type="tel" inputmode="tel" value="${esc(v.phone)}" placeholder="10 dígitos" maxlength="20"></label>
+        <div class="field only-cita" ${v.kind === 'bloqueo' ? 'hidden' : ''}><span>Servicio</span>
+          <div class="seg svc-seg">${Object.keys(SVC).map((k) => `<button type="button" data-svc="${k}" class="${svc === k ? 'on' : ''}">${SVC[k]}</button>`).join('')}</div></div>
         <label class="field"><span>Barbero</span><select name="barber_id">${opts}</select></label>
         <div class="grid-2">
           <label class="field"><span>Fecha</span><input type="date" name="date" value="${date}" required></label>
@@ -737,7 +772,8 @@
       <div class="panel-foot">
         ${isNew ? '' : `<button class="btn btn-ghost" type="button" data-del style="color:var(--red-text)">${icon('trash', 15)} Eliminar</button>`}
         <span class="spacer"></span><button class="btn" type="button" data-back>${isNew ? 'Cancelar' : 'Volver'}</button>
-        <button class="btn btn-primary" type="button" data-save>${isNew ? 'Agendar' : a?.barber_id === 0 ? 'Asignar' : 'Guardar'}</button>
+        ${readMode ? `<button class="btn btn-primary" type="button" data-edit>${icon('pencil', 15)} Editar</button>` : ''}
+        <button class="btn btn-primary" type="button" data-save ${readMode ? 'hidden' : ''}>${isNew ? 'Agendar' : a?.barber_id === 0 ? 'Asignar' : 'Guardar'}</button>
       </div></div>`;
 
     const root = $('#apptBody');
@@ -750,9 +786,20 @@
     f.duration.addEventListener('input', () => { durTouched = true; f.duration.value = f.duration.value.replace(/\D/g, ''); });
     const setDur = (m) => { f.duration.value = m; };
 
-    $$('.seg button', f).forEach((btn) => btn.addEventListener('click', () => {
+    $$('.svc-seg button', f).forEach((btn) => btn.addEventListener('click', () => {
+      svc = btn.dataset.svc;
+      $$('.svc-seg button', f).forEach((x) => x.classList.toggle('on', x === btn));
+      setDur(durFor(+f.barber_id.value, svc));
+    }));
+    $('[data-edit]', root)?.addEventListener('click', (e) => {
+      f.hidden = false;
+      e.currentTarget.hidden = true;
+      saveBtn.hidden = false;
+      f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $$('.kind-seg button', f).forEach((btn) => btn.addEventListener('click', () => {
       kind = btn.dataset.kind;
-      $$('.seg button', f).forEach((x) => { x.classList.toggle('on', x === btn); x.setAttribute('aria-checked', String(x === btn)); });
+      $$('.kind-seg button', f).forEach((x) => { x.classList.toggle('on', x === btn); x.setAttribute('aria-checked', String(x === btn)); });
       $$('.only-cita', f).forEach((x) => { x.hidden = kind === 'bloqueo'; });
       $('#notesLabel', f).textContent = kind === 'bloqueo' ? 'Motivo' : 'Notas';
       saveBtn.textContent = kind === 'bloqueo' ? 'Bloquear' : 'Agendar';
@@ -764,15 +811,15 @@
       }
       if (kind === 'bloqueo' && !durTouched) setDur(60);
     }));
-    f.barber_id.addEventListener('change', () => { if (!durTouched) setDur(barberById(+f.barber_id.value)?.duration || d.default_duration); });
+    f.barber_id.addEventListener('change', () => { if (!durTouched && kind === 'cita') setDur(durFor(+f.barber_id.value, svc)); });
     $$('[data-pick]', root).forEach((c) => c.addEventListener('click', () => {
       f.barber_id.value = c.dataset.pick;
       f.barber_id._dd?.sync();
       $$('[data-pick]', root).forEach((x) => x.classList.toggle('best', x === c));
-      if (!durTouched) setDur(barberById(+c.dataset.pick)?.duration || d.default_duration);
+      setDur(durFor(+c.dataset.pick, svc));
     }));
     const firstPick = $('[data-pick]', root);
-    if (firstPick) { f.barber_id.value = firstPick.dataset.pick; f.barber_id._dd?.sync(); }
+    if (firstPick) { f.barber_id.value = firstPick.dataset.pick; f.barber_id._dd?.sync(); setDur(durFor(+firstPick.dataset.pick, svc)); }
 
     $('[data-sent]', root)?.addEventListener('click', () => markSent(a));
     $('[data-confirm]', root)?.addEventListener('click', async (e) => {
@@ -782,7 +829,7 @@
 
     saveBtn.addEventListener('click', async () => {
       const body = {
-        id: a?.id || 0, kind, barber_id: +f.barber_id.value, date: f.date.value, start: f.start.value,
+        id: a?.id || 0, kind, service: kind === 'cita' ? svc : null, barber_id: +f.barber_id.value, date: f.date.value, start: f.start.value,
         duration: +f.duration.value || 0, name: f.name.value.trim(), phone: f.phone.value.trim(), notes: f.notes.value.trim(),
         status: a?.status || 'confirmada',
       };
@@ -830,9 +877,12 @@
   // =====================================================================
   //  Barberos
   // =====================================================================
+  /** Horario de la barbería (Ajustes): lo usan los barberos sin horario propio. */
   function defaultSchedule() {
+    const st = state.settings;
+    const days = String(st.shop_days ?? '1,2,3,4,5,6').split(',').filter(Boolean).map(Number);
     const s = {};
-    for (let k = 0; k < 7; k++) s[k] = { on: k !== 0, start: '10:00', end: '20:00' };
+    for (let k = 0; k < 7; k++) s[k] = { on: days.includes(k), start: st.shop_open || '10:00', end: st.shop_close || '20:00' };
     return s;
   }
   async function downscale(file, max = 1600) {
@@ -860,13 +910,14 @@
   }
   function showBarberList() {
     const bs = barberList();
-    bHead.innerHTML = `<button class="icon-btn line" type="button" data-back-settings aria-label="Volver">${icon('arrow-left')}</button><h1>Barberos</h1>
+    bHead.innerHTML = `<div style="flex:1;min-width:0"><h1>Barberos</h1><p>Fotos, descripción y tiempos</p></div>
       <button class="btn btn-primary" type="button" data-new>${icon('plus', 15)} Agregar</button>`;
     bBody.innerHTML = `<div class="enter">${bs.length
       ? `<ul class="blist">${bs.map((b, i) => `
           <li class="bitem ${b.active ? '' : 'is-off'}" data-id="${b.id}">
             ${avatar(b, 'lg')}
-            <div class="t"><b>${esc(b.name)}</b><span>${esc(b.specialty || 'Barbero')} · ${b.duration} min${b.active ? '' : ' · oculto'}</span></div>
+            <div class="t"><b>${esc(b.name)}${b.active ? '' : ' <span class="tag">Oculto</span>'}</b><span>${esc(b.specialty || 'Barbero')}</span>
+              <small>Corte ${b.durations?.corte ?? b.duration} min · Barba ${b.durations?.barba ?? '—'} min</small></div>
             <div class="ord">
               <button class="icon-btn" data-up ${i === 0 ? 'disabled' : ''} aria-label="Subir">${icon('chevron-up', 14)}</button>
               <button class="icon-btn" data-down ${i === bs.length - 1 ? 'disabled' : ''} aria-label="Bajar">${icon('chevron-down', 14)}</button>
@@ -889,8 +940,10 @@
     const used = new Set(barberList().map((x) => x.color));
     const v = b ? JSON.parse(JSON.stringify(b)) : {
       name: '', specialty: '', whatsapp_raw: '', color: BOOT.colors.find((c) => !used.has(c)) || BOOT.colors[0], duration_min: null,
+      dur_corte: general(), dur_barba: +state.settings.barba_duration || 20, own_schedule: false,
       schedule: defaultSchedule(), break_start: '', break_end: '', active: true, photo: null, initials: '',
     };
+    if (!v.own_schedule) v.schedule = defaultSchedule();
     let photoFile = null;
     let removePhoto = false;
     let color = v.color;
@@ -920,17 +973,26 @@
           </div>
         </div>
         <label class="field"><span>Nombre</span><input name="name" value="${esc(v.name)}" maxlength="80" placeholder="Ej. Luis Hernández" required></label>
-        <label class="field"><span>Especialidad <small>(opcional)</small></span><input name="specialty" value="${esc(v.specialty)}" maxlength="140" placeholder="Fades, barba, diseños…"></label>
+        <label class="field"><span>Descripción <small>(la ven tus clientes)</small></span><input name="specialty" value="${esc(v.specialty)}" maxlength="140" placeholder="Ej. Fades, diseños y cortes modernos"></label>
         <label class="field"><span>WhatsApp <small>(opcional)</small></span><input name="whatsapp" type="tel" inputmode="tel" value="${esc(v.whatsapp_raw || '')}" maxlength="20" placeholder="10 dígitos"></label>
-        <label class="field"><span>Tiempo por cliente</span><input name="bdur" inputmode="numeric" maxlength="3" value="${v.duration_min ?? ''}" placeholder="General (${general()})" autocomplete="off"></label>
+        <div class="grid-2">
+          <label class="field"><span>Corte</span><input name="dur_corte" inputmode="numeric" maxlength="3" value="${v.dur_corte ?? ''}" autocomplete="off"></label>
+          <label class="field"><span>Barba</span><input name="dur_barba" inputmode="numeric" maxlength="3" value="${v.dur_barba ?? ''}" autocomplete="off"></label>
+        </div>
+        <p class="field-note" data-ambos></p>
         <label class="switch"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}><i></i>Visible para clientes</label>
         <div class="field"><span>Color</span>
           <div class="swatches">${BOOT.colors.map((c) => `<button type="button" class="swatch ${c === color ? 'on' : ''}" style="--c:${c}" data-color="${c}" aria-label="Color ${c}"></button>`).join('')}
             <input type="color" class="swatch-custom" value="${esc(color)}" title="Otro color" aria-label="Otro color"></div></div>
       </div>
       <div class="card panel">
-        <div class="section-t">Horario de trabajo <button type="button" class="btn btn-sm btn-ghost" data-copy>Copiar lunes a todos</button></div>
-        <div class="sched">${sched}</div>
+        <div class="section-t">Horario</div>
+        <label class="switch"><input type="checkbox" name="own_schedule" ${v.own_schedule ? 'checked' : ''}><i></i>Tiene horario propio</label>
+        <p class="field-note" data-shopnote ${v.own_schedule ? 'hidden' : ''}>Usa el horario de la barbería (Ajustes).</p>
+        <div data-own ${v.own_schedule ? '' : 'hidden'}>
+          <div class="section-t" style="margin-top:14px">Días y horas <button type="button" class="btn btn-sm btn-ghost" data-copy>Copiar lunes a todos</button></div>
+          <div class="sched">${sched}</div>
+        </div>
         <div class="section-t" style="margin-top:20px">Hora de comida <span style="text-transform:none;letter-spacing:0;font-weight:400">opcional</span></div>
         <div class="grid-2">
           <label class="field"><span>Desde</span><input type="time" step="900" name="break_start" value="${esc(v.break_start || '')}"></label>
@@ -946,8 +1008,20 @@
     window.scrollTo({ top: 0 });
     const f = $('#bForm');
     const pf = $('#pf');
-    enhanceCombo(f.bdur, DURS, 'min');
-    f.bdur.addEventListener('input', () => { f.bdur.value = f.bdur.value.replace(/\D/g, ''); });
+    enhanceCombo(f.dur_corte, DURS, 'min');
+    enhanceCombo(f.dur_barba, [10, 15, 20, 25, 30], 'min');
+    const syncAmbos = () => {
+      const c = +f.dur_corte.value || general(), bb = +f.dur_barba.value || +state.settings.barba_duration || 20;
+      $('[data-ambos]', f).textContent = `Corte + barba aparta ${c + bb} min en la agenda.`;
+    };
+    [f.dur_corte, f.dur_barba].forEach((x) => x.addEventListener('input', () => { x.value = x.value.replace(/\D/g, ''); syncAmbos(); }));
+    f.dur_corte.addEventListener('change', syncAmbos);
+    f.dur_barba.addEventListener('change', syncAmbos);
+    syncAmbos();
+    f.own_schedule.addEventListener('change', () => {
+      $('[data-own]', f).hidden = !f.own_schedule.checked;
+      $('[data-shopnote]', f).hidden = f.own_schedule.checked;
+    });
     const initials = (n) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('');
     const setPreview = (src) => {
       pf.querySelector('img')?.remove();
@@ -988,12 +1062,15 @@
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!f.name.value.trim()) { f.name.focus(); return toast('Escribe el nombre del barbero.', 'error'); }
+      const own = f.own_schedule.checked;
       const schedule = {};
-      for (const r of $$('.sched-row', f)) {
+      for (const r of own ? $$('.sched-row', f) : []) {
         const s = { on: $('[data-on]', r).checked, start: $('[data-start]', r).value, end: $('[data-end]', r).value };
         if (s.on && (!s.start || !s.end || s.end <= s.start)) return toast(`Revisa el horario del ${DAY_NAMES[r.dataset.day].toLowerCase()}.`, 'error', 5000);
         schedule[r.dataset.day] = s;
       }
+      if (!(+f.dur_corte.value >= 5)) { f.dur_corte.focus(); return toast('Escribe los minutos de un corte.', 'error'); }
+      if (!(+f.dur_barba.value >= 5)) { f.dur_barba.focus(); return toast('Escribe los minutos de una barba.', 'error'); }
       const bs = f.break_start.value, be = f.break_end.value;
       if ((bs || be) && (!bs || !be || be <= bs)) return toast('Revisa la hora de comida.', 'error', 5000);
       const fd = new FormData();
@@ -1002,9 +1079,11 @@
       fd.append('specialty', f.specialty.value.trim());
       fd.append('whatsapp', f.whatsapp.value.trim());
       fd.append('color', color);
-      fd.append('duration_min', f.bdur.value || '0');
+      fd.append('duration_min', '0');
+      fd.append('dur_corte', f.dur_corte.value);
+      fd.append('dur_barba', f.dur_barba.value);
       if (f.active.checked) fd.append('active', '1');
-      fd.append('schedule', JSON.stringify(schedule));
+      if (own) { fd.append('own_schedule', '1'); fd.append('schedule', JSON.stringify(schedule)); }
       fd.append('break_start', bs);
       fd.append('break_end', be);
       if (photoFile) fd.append('photo', photoFile, photoFile.name || 'foto.jpg');
@@ -1050,12 +1129,18 @@
     const s = state.settings;
     const bs = barberList();
     const opt = (v, cur, label) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
+    const days = String(s.shop_days ?? '1,2,3,4,5,6').split(',').filter(Boolean).map(Number);
+    const hourOpts = (cur) => { let o = ''; for (let m = 6 * 60; m <= 23 * 60; m += 30) o += opt(hm(m), cur, label12(m)); return o; };
     $('#settingsBody').innerHTML = `<form class="enter" id="sForm" autocomplete="off">
-      <div class="card panel">
-        <div class="team" data-team>
-          <span class="avs">${bs.slice(0, 4).map((b) => avatar(b)).join('')}</span>
-          <span class="t"><b>Barberos</b><small>${bs.length} en el equipo · fotos, horarios y WhatsApp</small></span>${icon('chevron-right', 18)}
+      <div class="card panel form">
+        <div class="section-t">Horario de la barbería</div>
+        <div class="grid-2">
+          <label class="field"><span>Abre</span><select name="shop_open">${hourOpts(s.shop_open || '10:00')}</select></label>
+          <label class="field"><span>Cierra</span><select name="shop_close">${hourOpts(s.shop_close || '20:00')}</select></label>
         </div>
+        <div class="field"><span>Días que abre</span>
+          <div class="chips day-chips">${DAY_ORDER.map((k) => `<button type="button" class="chip ${days.includes(+k) ? 'on' : ''}" data-day="${k}" aria-pressed="${days.includes(+k)}">${DOW[k]}</button>`).join('')}</div></div>
+        <p class="field-note">Los barberos sin horario propio trabajan en este horario.${bs.length ? ` <button class="mini-link" type="button" data-team>Ver barberos</button>` : ''}</p>
       </div>
       <div class="card panel form">
         <div class="section-t">Barbería</div>
@@ -1067,7 +1152,11 @@
       </div>
       <div class="card panel form">
         <div class="section-t">Reservas</div>
-        <label class="field"><span>Tiempo por cliente</span><input name="default_duration" inputmode="numeric" maxlength="3" value="${esc(s.default_duration)}" autocomplete="off"></label>
+        <div class="grid-2">
+          <label class="field"><span>Corte</span><input name="default_duration" inputmode="numeric" maxlength="3" value="${esc(s.default_duration)}" autocomplete="off"></label>
+          <label class="field"><span>Barba</span><input name="barba_duration" inputmode="numeric" maxlength="3" value="${esc(s.barba_duration || 20)}" autocomplete="off"></label>
+        </div>
+        <p class="field-note" style="margin-top:-6px">Tiempos generales. Cada barbero puede tener los suyos.</p>
         <label class="field"><span>Primer horario en línea</span><select name="min_notice">
           ${[15, 30, 45, 60].map((m) => opt(m, s.min_notice, `${m} min después de la hora actual`)).join('')}</select></label>
         <label class="field"><span>Avisarme de citas sin confirmar</span><select name="confirm_alert">
@@ -1083,10 +1172,11 @@
         <label class="field"><span>Cuando lo elige</span><select name="any_mode">
           ${opt('auto', s.any_mode === 'manual' ? 'manual' : 'auto', 'Asignarla sola (el que esté libre)')}${opt('manual', s.any_mode, 'Dejarla por asignar')}</select></label>
       </div>
-      <div class="card panel form">
-        <div class="section-t">Enlace de reservas</div>
-        <div class="share"><code>${esc(BOOT.bookingUrl)}</code><button class="btn btn-sm" type="button" data-copy>${icon('copy', 14)} Copiar</button></div>
-      </div>
+      ${window.DEMO ? `<div class="card panel form">
+        <div class="section-t">Demostración</div>
+        <p class="field-note" style="margin:0">Los datos se guardan solo en este teléfono.</p>
+        <button class="btn" type="button" data-reset>${icon('undo', 15)} Reiniciar datos de ejemplo</button>
+      </div>` : ''}
       <div class="panel-foot">
         <button class="btn btn-ghost" type="button" data-logout>${icon('logout', 15)} Salir</button>
         <span class="spacer"></span>
@@ -1096,10 +1186,17 @@
     const f = $('#sForm');
     enhanceSelects(f);
     enhanceCombo(f.default_duration, DURS, 'min');
-    f.default_duration.addEventListener('input', () => { f.default_duration.value = f.default_duration.value.replace(/\D/g, ''); });
-    $('[data-team]', f).addEventListener('click', () => openBarbers());
-    $('[data-copy]', f).addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(BOOT.bookingUrl); toast('Enlace copiado'); } catch { toast('No se pudo copiar.', 'error'); }
+    enhanceCombo(f.barba_duration, [10, 15, 20, 25, 30], 'min');
+    [f.default_duration, f.barba_duration].forEach((x) => x.addEventListener('input', () => { x.value = x.value.replace(/\D/g, ''); }));
+    $('[data-team]', f)?.addEventListener('click', () => showSection('barbers'));
+    $$('.day-chips .chip', f).forEach((c) => c.addEventListener('click', () => {
+      c.classList.toggle('on');
+      c.setAttribute('aria-pressed', String(c.classList.contains('on')));
+    }));
+    $('[data-reset]', f)?.addEventListener('click', async () => {
+      if (!(await confirmDialog('Se borran tus cambios y vuelven las citas y barberos de ejemplo.', { title: '¿Reiniciar la demostración?', ok: 'Reiniciar', danger: true }))) return;
+      await api('/api/admin/reset', { body: {} });
+      location.reload();
     });
     $('[data-logout]', f).addEventListener('click', () => {
       const form = document.createElement('form');
@@ -1112,7 +1209,11 @@
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       const data = Object.fromEntries(new FormData(f));
-      if (!(+data.default_duration >= 5)) { f.default_duration.focus(); return toast('Escribe el tiempo por cliente.', 'error'); }
+      data.shop_days = $$('.day-chips .chip.on', f).map((c) => +c.dataset.day);
+      if (!(+data.default_duration >= 5)) { f.default_duration.focus(); return toast('Escribe los minutos de un corte.', 'error'); }
+      if (!(+data.barba_duration >= 5)) { f.barba_duration.focus(); return toast('Escribe los minutos de una barba.', 'error'); }
+      if (!data.shop_days.length) return toast('Elige al menos un día que abra la barbería.', 'error');
+      if (data.shop_close <= data.shop_open) return toast('La hora de cierre debe ser después de la apertura.', 'error');
       const btn = $('[data-save]', f);
       btn.disabled = true;
       try {
@@ -1124,6 +1225,44 @@
         load({ silent: true });
       } catch (err) { toast(err.message, 'error', 5000); }
       btn.disabled = false;
+    });
+  }
+
+  // =====================================================================
+  //  Compartir: enlace y QR para reservar
+  // =====================================================================
+  function renderShare() {
+    const url = BOOT.bookingUrl;
+    const msg = `Agenda tu cita en ${state.settings.shop_name}: ${url}`;
+    $('#shareBody').innerHTML = `<div class="enter share-grid">
+      <div class="card panel form">
+        <label class="field"><span>Enlace de reservas</span><input value="${esc(url)}" readonly data-link></label>
+        <div class="row2">
+          <button class="btn btn-primary" type="button" data-copy>${icon('copy', 15)} Copiar enlace</button>
+          <a class="btn" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${icon('message', 15)} Enviar por WhatsApp</a>
+        </div>
+        <a class="mini-link" href="${esc(url)}" target="_blank" rel="noopener">Ver la página como cliente</a>
+      </div>
+      <div class="card panel qr-card">
+        <div class="qr" data-qr></div>
+        <p>Imprímelo para el mostrador o el espejo. Al escanearlo se abre la página para agendar.</p>
+        <button class="btn" type="button" data-dlqr>${icon('download', 15)} Descargar QR</button>
+      </div></div>`;
+    const box = $('[data-qr]');
+    if (typeof window.qrcode !== 'function') { box.textContent = 'No se pudo crear el código QR.'; return; }
+    const q = window.qrcode(0, 'M');
+    q.addData(url);
+    q.make();
+    box.innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true, alt: 'Código QR para reservar' });
+    $('[data-link]').addEventListener('focus', (e) => e.target.select());
+    $('[data-copy]').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch { $('[data-link]').select(); toast('Selecciona y copia el enlace.', 'info'); }
+    });
+    $('[data-dlqr]').addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = q.createDataURL(12, 4);
+      a.download = 'qr-reservas.gif';
+      a.click();
     });
   }
 
@@ -1147,6 +1286,7 @@
       window.scrollTo({ top: 0 });
       if (name === 'barbers') showBarberList();
       if (name === 'settings') renderSettings();
+      if (name === 'share') renderShare();
       if (name === 'agenda') {
         renderBoard();
         tick(true);
@@ -1161,8 +1301,8 @@
   }
   function syncNav(from, to) {
     const group = $('#nav');
-    // Barberos y la cita cuelgan de otros apartados: se marca su "padre"
-    const navOf = (s) => (s === 'barbers' ? 'settings' : s === 'appt' ? state.apptBack : s);
+    // La cita cuelga del apartado desde donde se abrió
+    const navOf = (s) => (s === 'appt' ? state.apptBack : s);
     const f = navOf(from), t = navOf(to);
     const fromEl = $(`[data-nav="${f}"]`, group), toEl = $(`[data-nav="${t}"]`, group);
     const small = (el) => el && el.classList.contains('nav-item');
@@ -1176,7 +1316,7 @@
   }
   $('#nav').addEventListener('click', (e) => {
     const b = e.target.closest('[data-nav]');
-    if (b) showSection(b.dataset.nav);
+    if (b) showSection(b.dataset.nav, b.dataset.nav === 'barbers' && state.section === 'barbers' ? showBarberList : undefined);
   });
   $('#fab').addEventListener('click', () => openAppt(null));
 

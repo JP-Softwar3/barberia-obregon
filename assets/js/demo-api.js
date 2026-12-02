@@ -4,7 +4,7 @@
    app/lib/agenda.php y app/handlers.php. */
 (() => {
   'use strict';
-  const KEY = 'barberia.demo.v1';
+  const KEY = 'barberia.demo.v2';
   const STEP = 15;
   const pad = (n) => String(n).padStart(2, '0');
   const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -42,49 +42,53 @@
     const t = today(), t1 = addDays(t, 1), t2 = addDays(t, 2);
     const db = {
       settings: {
-        shop_name: 'Barbería Obregón', tagline: 'Reserva tu corte en segundos', phone: '', address: '', whatsapp: '',
-        whatsapp_cc: '52', default_duration: '25', days_ahead: '14', min_notice: '30', max_per_phone: '2',
+        shop_name: 'Barbería Obregón', tagline: 'Tu corte, a tu hora.', phone: '6621234567', address: 'Blvd. Kino 123, Hermosillo', whatsapp: '6621234567',
+        whatsapp_cc: '52', default_duration: '30', barba_duration: '20', shop_open: '10:00', shop_close: '20:00', shop_days: '1,2,3,4,5,6',
+        days_ahead: '14', min_notice: '30', max_per_phone: '2',
         confirm_alert: '30', allow_any: '1', any_mode: 'auto',
       },
       barbers: [
-        { id: 1, name: 'Luis Hernández', specialty: 'Fades y diseños', whatsapp: '', photo: 'uploads/luis.webp', color: '#a1a1aa', duration_min: null, schedule: schedule('10:00', '20:00'), break_start: '14:00', break_end: '15:00', active: true, archived: false, sort: 1 },
-        { id: 2, name: 'Carlos Méndez', specialty: 'Barba y toalla caliente', whatsapp: '', photo: 'uploads/carlos.webp', color: '#8a9bb0', duration_min: null, schedule: schedule('10:00', '20:00'), break_start: '15:00', break_end: '16:00', active: true, archived: false, sort: 2 },
-        { id: 3, name: 'Diego Ramírez', specialty: 'Cortes clásicos', whatsapp: '', photo: 'uploads/diego.webp', color: '#a596ad', duration_min: null, schedule: schedule('10:00', '20:00'), break_start: null, break_end: null, active: true, archived: false, sort: 3 },
+        { id: 1, name: 'Luis Hernández', specialty: 'Fades y diseños', whatsapp: '', photo: 'uploads/luis.webp', color: '#a1a1aa', duration_min: null, dur_corte: 30, dur_barba: 20, schedule: null, break_start: '14:00', break_end: '15:00', active: true, archived: false, sort: 1 },
+        { id: 2, name: 'Carlos Méndez', specialty: 'Barba y toalla caliente', whatsapp: '', photo: 'uploads/carlos.webp', color: '#8a9bb0', duration_min: null, dur_corte: 35, dur_barba: 20, schedule: null, break_start: '15:00', break_end: '16:00', active: true, archived: false, sort: 2 },
+        { id: 3, name: 'Diego Ramírez', specialty: 'Cortes clásicos', whatsapp: '', photo: 'uploads/diego.webp', color: '#a596ad', duration_min: null, dur_corte: 30, dur_barba: 15, schedule: null, break_start: null, break_end: null, active: true, archived: false, sort: 3 },
       ],
       appts: [],
       nextId: 1,
     };
     const now = nowMin();
-    // [día, barbero (0 = por asignar), hora, minutos, cliente, teléfono, nota, origen, tipo]
+    // [día, barbero (0 = por asignar), hora, servicio, cliente, teléfono, nota, origen, tipo]
     const plan = [
-      [t, 1, '10:00', 25, 'Juan Pérez', '5512345678', 'Degradado bajo', 'admin'],
-      [t, 1, '10:30', 25, 'Mario López', '5511112222', '', 'cliente'],
-      [t, 1, '11:15', 25, 'Pedro Gómez', '', '', 'admin'],
-      [t, 1, '12:30', 50, 'Andrés Ruiz', '5533334444', 'Corte y barba', 'cliente'],
-      [t, 1, '16:00', 50, 'Roberto Silva', '5555556666', '', 'admin'],
-      [t, 1, '17:15', 25, 'Óscar Torres', '5544445555', '', 'cliente'],
-      [t, 2, '10:30', 25, 'Fernando Díaz', '5566667777', '', 'admin'],
-      [t, 2, '11:45', 50, 'Iván Castro', '5577778888', 'Toalla caliente', 'admin'],
-      [t, 2, '13:00', 25, 'Emilio Vargas', '5588889999', '', 'cliente'],
-      [t, 2, '16:30', 50, 'Saúl Reyes', '5501010101', '', 'admin'],
-      [t, 2, '18:00', 25, 'Pablo Ríos', '5502020202', '', 'cliente'],
+      [t, 1, '10:00', 'corte', 'Juan Pérez', '5512345678', 'Degradado bajo', 'admin'],
+      [t, 1, '10:30', 'corte', 'Mario López', '5511112222', '', 'cliente'],
+      [t, 1, '11:15', 'corte', 'Pedro Gómez', '', '', 'admin'],
+      [t, 1, '12:30', 'ambos', 'Andrés Ruiz', '5533334444', 'Dejar largo arriba', 'cliente'],
+      [t, 1, '16:00', 'ambos', 'Roberto Silva', '5555556666', '', 'admin'],
+      [t, 1, '17:15', 'corte', 'Óscar Torres', '5544445555', '', 'cliente'],
+      [t, 2, '10:30', 'corte', 'Fernando Díaz', '5566667777', '', 'admin'],
+      [t, 2, '11:45', 'ambos', 'Iván Castro', '5577778888', 'Toalla caliente', 'admin'],
+      [t, 2, '13:00', 'corte', 'Emilio Vargas', '5588889999', '', 'cliente'],
+      [t, 2, '16:30', 'ambos', 'Saúl Reyes', '5501010101', '', 'admin'],
+      [t, 2, '18:00', 'barba', 'Pablo Ríos', '5502020202', '', 'cliente'],
       [t, 3, '10:00', 60, '', '', 'Junta con proveedor', 'admin', 'bloqueo'],
-      [t, 3, '12:15', 25, 'Raúl Ortiz', '5512121212', 'Diseño en la nuca', 'admin'],
-      [t, 3, '14:00', 25, 'Tomás Lara', '5534343434', '', 'cliente'],
-      [t, 3, '18:00', 50, 'Hugo Morales', '5599990000', '', 'admin'],
-      [t, 0, '17:00', 25, 'Kevin Soto', '5511223344', '', 'cliente'],
-      [t1, 1, '11:00', 25, 'Luis Mora', '5523232323', '', 'cliente'],
-      [t1, 2, '12:00', 50, 'Carlos Paz', '5545454545', '', 'admin'],
-      [t1, 0, '13:00', 25, 'Jorge Lima', '5567676767', '', 'cliente'],
-      [t1, 3, '16:30', 25, 'Abel Núñez', '5578787878', 'Fade alto', 'cliente'],
-      [t2, 3, '15:00', 25, 'Iker Soto', '5556565656', '', 'admin'],
+      [t, 3, '12:15', 'corte', 'Raúl Ortiz', '5512121212', 'Diseño en la nuca', 'admin'],
+      [t, 3, '14:00', 'barba', 'Tomás Lara', '5534343434', '', 'cliente'],
+      [t, 3, '18:00', 'ambos', 'Hugo Morales', '5599990000', '', 'admin'],
+      [t, 0, '17:00', 'corte', 'Kevin Soto', '5511223344', '', 'cliente'],
+      [t1, 1, '11:00', 'corte', 'Luis Mora', '5523232323', '', 'cliente'],
+      [t1, 2, '12:00', 'ambos', 'Carlos Paz', '5545454545', '', 'admin'],
+      [t1, 0, '13:00', 'corte', 'Jorge Lima', '5567676767', '', 'cliente'],
+      [t1, 3, '16:30', 'corte', 'Abel Núñez', '5578787878', 'Fade alto', 'cliente'],
+      [t2, 3, '15:00', 'barba', 'Iker Soto', '5556565656', '', 'admin'],
     ];
-    for (const [date, barber, hm, dur, name, phone, notes, source, kind = 'cita'] of plan) {
+    DB = db; // serviceDur usa los ajustes de esta base nueva
+    for (const [date, barber, hm, svc, name, phone, notes, source, kind = 'cita'] of plan) {
       const start = hmMin(hm);
+      const b = db.barbers.find((x) => x.id === barber) || {};
+      const dur = kind === 'bloqueo' ? svc : serviceDur(b, svc);
       const past = date === t && start + dur <= now;
       const status = past && kind === 'cita' ? (name === 'Pedro Gómez' ? 'no_asistio' : 'completada') : 'confirmada';
       db.appts.push({
-        id: db.nextId++, barber_id: barber || null, kind, client_name: name, client_phone: phone, notes, date, start, end: start + dur,
+        id: db.nextId++, barber_id: barber || null, kind, service: kind === 'cita' ? svc : null, client_name: name, client_phone: phone, notes, date, start, end: start + dur,
         status, source, code: newCode(db), created: Date.now() - 86400000, confirmed: source === 'admin' || past, confirm_sent: false,
       });
     }
@@ -97,16 +101,31 @@
     return c;
   }
   let DB;
+  const S = () => DB.settings;
   try { DB = JSON.parse(localStorage.getItem(KEY)); } catch { DB = null; }
   if (!DB || !DB.barbers) { DB = seed(); }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch { /* sin espacio */ } };
   save();
-  const S = () => DB.settings;
 
   // ---------- Lógica (igual que el servidor) ----------
-  const duration = (b) => (b.duration_min > 0 ? +b.duration_min : Math.max(5, +S().default_duration || 25));
+  const SERVICES = { corte: 'Corte', barba: 'Barba', ambos: 'Corte + barba' };
+  const validSvc = (s) => (SERVICES[s] ? s : 'corte');
+  /** Minutos que aparta cada servicio con ese barbero (corte + barba = la suma). */
+  function serviceDur(b, svc) {
+    const corte = +b.dur_corte || +b.duration_min || Math.max(5, +S().default_duration || 30);
+    const barba = +b.dur_barba || Math.max(5, +S().barba_duration || 20);
+    return svc === 'barba' ? barba : svc === 'ambos' ? corte + barba : corte;
+  }
+  const duration = (b) => serviceDur(b, 'corte');
+  /** Horario de la barbería (Ajustes): lo usan los barberos sin horario propio. */
+  function shopSchedule() {
+    const days = String(S().shop_days || '').split(',').filter(Boolean).map(Number);
+    const s = {};
+    for (let k = 0; k < 7; k++) s[k] = { on: days.includes(k), start: S().shop_open || '10:00', end: S().shop_close || '20:00' };
+    return s;
+  }
   function win(b, date) {
-    const d = b.schedule[String(parse(date).getDay())];
+    const d = (b.schedule || shopSchedule())[String(parse(date).getDay())];
     if (!d || !d.on) return null;
     const s = hmMin(d.start), e = hmMin(d.end);
     return e > s ? [s, e] : null;
@@ -122,12 +141,12 @@
     if (br) out.push(br);
     return out.sort((x, y) => x[0] - y[0]);
   }
-  function daySlots(b, date) {
+  function daySlots(b, date, svc = 'corte') {
     const t0 = today();
     if (date < t0) return [];
     const w = win(b, date);
     if (!w) return [];
-    const dur = duration(b), bz = busy(b, date), br = brk(b);
+    const dur = serviceDur(b, svc), bz = busy(b, date), br = brk(b);
     const cutoff = date === t0 ? nowMin() + (+S().min_notice || 0) : -1;
     const out = [];
     for (let t = Math.ceil(w[0] / STEP) * STEP; t + dur <= w[1]; t += STEP) {
@@ -138,34 +157,34 @@
     }
     return out;
   }
-  const available = (b, date) => daySlots(b, date).filter((s) => s.free).map((s) => s.min);
+  const available = (b, date, svc = 'corte') => daySlots(b, date, svc).filter((s) => s.free).map((s) => s.min);
   function freeAt(b, date, t, dur, bz) {
     const w = win(b, date);
     if (!w || t < w[0] || t + dur > w[1]) return false;
     return !(bz || busy(b, date)).some((r) => r[0] < t + dur && r[1] > t);
   }
   const unassignedRanges = (date) => DB.appts.filter((a) => !a.barber_id && a.date === date && a.status !== 'cancelada').map((a) => [a.start, a.end]);
-  function anySlots(date, barbers = activeBarbers()) {
+  function anySlots(date, barbers = activeBarbers(), svc = 'corte') {
     if (!barbers.length) return [];
-    const dur = Math.max(5, +S().default_duration || 25);
+    const dur = Math.max(5, +S().default_duration || 30);
     const bz = {}, cands = new Set();
-    for (const b of barbers) { bz[b.id] = busy(b, date); daySlots(b, date).forEach((s) => s.free && cands.add(s.min)); }
+    for (const b of barbers) { bz[b.id] = busy(b, date); daySlots(b, date, svc).forEach((s) => s.free && cands.add(s.min)); }
     const un = unassignedRanges(date);
     const out = [];
     let last = -1000;
     for (const t of [...cands].sort((a, b) => a - b)) {
       if (t - last < 15) continue;
-      let free = barbers.filter((b) => freeAt(b, date, t, duration(b), bz[b.id])).length;
+      let free = barbers.filter((b) => freeAt(b, date, t, serviceDur(b, svc), bz[b.id])).length;
       free -= un.filter((r) => r[0] < t + dur && r[1] > t).length;
       if (free > 0) { out.push({ min: t, free: true }); last = t; }
     }
     return out;
   }
   const citasCount = (barberId, date) => DB.appts.filter((a) => a.barber_id === barberId && a.kind === 'cita' && a.status !== 'cancelada' && a.date === date).length;
-  function leastBusy(date, t, barbers) {
+  function leastBusy(date, t, barbers, svc = 'corte') {
     let best = null, n = Infinity;
     for (const b of barbers) {
-      if (!freeAt(b, date, t, duration(b))) continue;
+      if (!freeAt(b, date, t, serviceDur(b, svc))) continue;
       const c = citasCount(b.id, date);
       if (c < n) { best = b; n = c; }
     }
@@ -180,15 +199,15 @@
     return null;
   }
   const waNum = (n) => { const d = digits(n); return d ? (d.length === 10 ? (S().whatsapp_cc || '52') + d : d) : null; };
-  const barberPublic = (b) => ({ id: b.id, name: b.name, specialty: b.specialty, photo: b.photo || null, color: b.color, initials: initials(b.name), duration: duration(b), whatsapp: waNum(b.whatsapp) });
-  const barberAdmin = (b) => ({ ...barberPublic(b), duration_min: b.duration_min || null, whatsapp_raw: b.whatsapp || '', schedule: b.schedule, break_start: b.break_start, break_end: b.break_end, active: !!b.active, sort: b.sort });
+  const barberPublic = (b) => ({ id: b.id, name: b.name, specialty: b.specialty, photo: b.photo || null, color: b.color, initials: initials(b.name), duration: duration(b), durations: { corte: serviceDur(b, 'corte'), barba: serviceDur(b, 'barba'), ambos: serviceDur(b, 'ambos') }, whatsapp: waNum(b.whatsapp) });
+  const barberAdmin = (b) => ({ ...barberPublic(b), duration_min: b.duration_min || null, dur_corte: serviceDur(b, 'corte'), dur_barba: serviceDur(b, 'barba'), whatsapp_raw: b.whatsapp || '', own_schedule: !!b.schedule, schedule: b.schedule || shopSchedule(), break_start: b.break_start, break_end: b.break_end, active: !!b.active, sort: b.sort });
   const anyBarber = () => ({
     id: 0, any: true, name: 'Cualquier barbero', photo: null, color: '#18181b', initials: '',
-    specialty: S().any_mode === 'manual' ? 'El equipo te acomoda en el horario que elijas' : 'El que esté libre a la hora que elijas',
-    duration: Math.max(5, +S().default_duration || 25), whatsapp: waNum(S().whatsapp),
+    specialty: S().any_mode === 'manual' ? 'El equipo te acomoda en el horario que elijas' : 'Te atiende el primero que esté libre',
+    duration: serviceDur({}, 'corte'), durations: { corte: serviceDur({}, 'corte'), barba: serviceDur({}, 'barba'), ambos: serviceDur({}, 'ambos') }, whatsapp: waNum(S().whatsapp),
   });
   const apptJson = (a) => ({
-    id: a.id, barber_id: a.barber_id || 0, kind: a.kind, name: a.client_name, phone: a.client_phone, notes: a.notes, status: a.status,
+    id: a.id, barber_id: a.barber_id || 0, kind: a.kind, service: a.service || null, name: a.client_name, phone: a.client_phone, notes: a.notes, status: a.status,
     source: a.source, code: a.code, confirmed: !!a.confirmed, confirm_sent: !!a.confirm_sent, date: a.date, start_min: a.start, end_min: a.end, duration: a.end - a.start,
   });
   const barberName = (id) => DB.barbers.find((b) => b.id === id)?.name ?? null;
@@ -261,7 +280,7 @@
   async function route(method, path, q, body) {
     const get = (k) => (body instanceof FormData ? body.get(k) : body?.[k]);
     if (method === 'GET' && path === 'days') {
-      const id = +q.get('barber') || 0;
+      const id = +q.get('barber') || 0, svc = validSvc(q.get('service'));
       const b = id ? DB.barbers.find((x) => x.id === id && x.active && !x.archived) : null;
       if (id && !b) fail('Ese barbero no está disponible.', 404);
       return {
@@ -269,7 +288,7 @@
         days: bookingDates().map((d, i) => {
           const off = b ? !win(b, d) : !activeBarbers().some((x) => win(x, d));
           const dt = parse(d);
-          return { date: d, dow: i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : DIAS_C[dt.getDay()], dshort: DIAS_C[dt.getDay()], day: dt.getDate(), month: MESES_C[dt.getMonth()], long: fechaLarga(d), off, count: off ? 0 : (b ? available(b, d).length : anySlots(d).length) };
+          return { date: d, dow: i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : DIAS_C[dt.getDay()], dshort: DIAS_C[dt.getDay()], day: dt.getDate(), month: MESES_C[dt.getMonth()], long: fechaLarga(d), off, count: off ? 0 : (b ? available(b, d, svc).length : anySlots(d, activeBarbers(), svc).length) };
         }),
       };
     }
@@ -277,7 +296,8 @@
       const id = +q.get('barber') || 0, d = q.get('date');
       if (!bookingDates().includes(d)) fail('Esa fecha no está disponible para reservar.');
       const b = id ? DB.barbers.find((x) => x.id === id) : null;
-      const list = b ? daySlots(b, d) : anySlots(d);
+      const svc = validSvc(q.get('service'));
+      const list = b ? daySlots(b, d, svc) : anySlots(d, activeBarbers(), svc);
       return { ok: true, date: d, slots: list.map((s) => ({ time: minHm(s.min), label: minLabel(s.min), min: s.min, free: s.free })) };
     }
     if (method === 'GET' && path === 'day') {
@@ -288,7 +308,7 @@
     }
     if (method === 'POST' && path === 'book') {
       if (body.empresa) fail('No se pudo completar la reserva.', 400);
-      const id = +body.barber_id || 0, date = body.date, time = body.time;
+      const id = +body.barber_id || 0, date = body.date, time = body.time, svc = validSvc(body.service);
       const name = String(body.name || '').trim().slice(0, 80), phone = digits(body.phone);
       if (!bookingDates().includes(date) || !validHm(time)) fail('Elige un día y una hora válidos.');
       if (name.length < 2) fail('Escribe tu nombre.');
@@ -298,20 +318,20 @@
       const min = hmMin(time);
       let b = null, dur;
       if (id === 0) {
-        if (!anySlots(date).some((s) => s.min === min)) fail('Ese horario se acaba de ocupar. Elige otro, por favor.');
-        if (S().any_mode === 'manual') dur = +S().default_duration;
-        else { b = leastBusy(date, min, activeBarbers()); if (!b) fail('Ese horario se acaba de ocupar. Elige otro, por favor.'); dur = duration(b); }
+        if (!anySlots(date, activeBarbers(), svc).some((s) => s.min === min)) fail('Ese horario se acaba de ocupar. Elige otro, por favor.');
+        if (S().any_mode === 'manual') dur = serviceDur({}, svc);
+        else { b = leastBusy(date, min, activeBarbers(), svc); if (!b) fail('Ese horario se acaba de ocupar. Elige otro, por favor.'); dur = serviceDur(b, svc); }
       } else {
         b = DB.barbers.find((x) => x.id === id && x.active && !x.archived);
         if (!b) fail('Ese barbero ya no está disponible.');
-        if (!available(b, date).includes(min)) fail('Ese horario se acaba de ocupar. Elige otro, por favor.');
-        dur = duration(b);
+        if (!available(b, date, svc).includes(min)) fail('Ese horario se acaba de ocupar. Elige otro, por favor.');
+        dur = serviceDur(b, svc);
       }
-      const a = { id: DB.nextId++, barber_id: b ? b.id : null, kind: 'cita', client_name: name, client_phone: phone, notes: String(body.notes || '').slice(0, 300), date, start: min, end: min + dur, status: 'confirmada', source: 'cliente', code: newCode(DB), created: Date.now(), confirmed: false, confirm_sent: false };
+      const a = { id: DB.nextId++, barber_id: b ? b.id : null, kind: 'cita', service: svc, client_name: name, client_phone: phone, notes: String(body.notes || '').slice(0, 300), date, start: min, end: min + dur, status: 'confirmada', source: 'cliente', code: newCode(DB), created: Date.now(), confirmed: false, confirm_sent: false };
       DB.appts.push(a);
       save();
       const startIso = `${date}T${minHm(min)}:00`, endIso = `${date}T${minHm(min + dur)}:00`;
-      return { ok: true, code: a.code, barber: b ? barberPublic(b) : null, pending: !b, date_label: fechaLarga(date), time_label: `${minLabel(min)} – ${minLabel(min + dur)}`, start: startIso, end: endIso, manage_url: 'cita.html?c=' + a.code };
+      return { ok: true, code: a.code, barber: b ? barberPublic(b) : null, pending: !b, service: svc, service_label: SERVICES[svc], duration: dur, phone, date_label: fechaLarga(date), time_label: `${minLabel(min)} – ${minLabel(min + dur)}`, start: startIso, end: endIso, manage_url: 'cita.html?c=' + a.code };
     }
     if (method === 'GET' && path === 'cita-info') {
       const a = DB.appts.find((x) => x.code === String(q.get('c') || '').toUpperCase() && x.kind === 'cita');
@@ -347,7 +367,7 @@
         const o = DB.appts.find((x) => x.id !== id && x.barber_id === b.id && x.date === body.date && x.status !== 'cancelada' && x.start < e && x.end > s);
         if (o) fail(`Se empalma con ${o.kind === 'bloqueo' ? 'un horario bloqueado' : 'la cita de ' + o.client_name} (${minLabel(o.start)} – ${minLabel(o.end)}).`);
       }
-      const data = { barber_id: b ? b.id : null, kind, client_name: name, client_phone: digits(body.phone), notes: String(body.notes || ''), date: body.date, start: s, end: e, status };
+      const data = { barber_id: b ? b.id : null, kind, service: kind === 'cita' && SERVICES[body.service] ? body.service : null, client_name: name, client_phone: digits(body.phone), notes: String(body.notes || ''), date: body.date, start: s, end: e, status };
       if (cur) Object.assign(cur, data);
       else DB.appts.push({ id: DB.nextId++, ...data, source: 'admin', code: newCode(DB), created: Date.now(), confirmed: true, confirm_sent: false });
       save();
@@ -375,13 +395,14 @@
       if (!name) fail('Escribe el nombre del barbero.');
       let b = id ? DB.barbers.find((x) => x.id === id) : null;
       if (!b) { b = { id: Math.max(0, ...DB.barbers.map((x) => x.id)) + 1, archived: false, sort: Math.max(0, ...DB.barbers.map((x) => x.sort)) + 1, photo: null }; DB.barbers.push(b); }
-      const dur = +get('duration_min') || 0;
-      let sched;
-      try { sched = JSON.parse(get('schedule')); } catch { sched = schedule('10:00', '20:00'); }
+      const dc = +get('dur_corte') || 0, db = +get('dur_barba') || 0;
+      // Sin horario propio usa el de la barbería
+      let sched = null;
+      if (get('own_schedule')) { try { sched = JSON.parse(get('schedule')); } catch { sched = shopSchedule(); } }
       const bs = get('break_start'), be = get('break_end');
       Object.assign(b, {
         name, specialty: String(get('specialty') || ''), whatsapp: digits(get('whatsapp')), color: /^#[0-9a-f]{6}$/i.test(get('color')) ? get('color') : COLORS[0],
-        duration_min: dur > 0 ? Math.max(5, Math.min(240, dur)) : null, schedule: sched, active: !!get('active'),
+        dur_corte: dc > 0 ? Math.max(5, Math.min(240, dc)) : null, dur_barba: db > 0 ? Math.max(5, Math.min(240, db)) : null, schedule: sched, active: !!get('active'),
         break_start: validHm(bs) && validHm(be) && be > bs ? bs : null, break_end: validHm(bs) && validHm(be) && be > bs ? be : null,
       });
       if (get('remove_photo')) b.photo = null;
@@ -408,17 +429,24 @@
     }
     if (method === 'POST' && path === 'admin/settings') {
       if (!String(body.shop_name || '').trim()) fail('Escribe el nombre de la barbería.');
-      if (!(+body.default_duration >= 5)) fail('Escribe el tiempo por cliente.');
+      if (!(+body.default_duration >= 5)) fail('Escribe el tiempo de un corte.');
+      if (body.shop_close && body.shop_open && body.shop_close <= body.shop_open) fail('La hora de cierre debe ser después de la apertura.');
+      if (Array.isArray(body.shop_days) && !body.shop_days.length) fail('Elige al menos un día que abra la barbería.');
       Object.assign(S(), {
         shop_name: String(body.shop_name).trim(), tagline: String(body.tagline || ''), phone: String(body.phone || ''), address: String(body.address || ''),
         whatsapp: digits(body.whatsapp), default_duration: String(+body.default_duration), days_ahead: String(+body.days_ahead || 14),
         min_notice: String(+body.min_notice || 30), max_per_phone: String(+body.max_per_phone || 2), confirm_alert: String(+body.confirm_alert || 0),
         allow_any: body.allow_any ? '1' : '0', any_mode: body.any_mode === 'manual' ? 'manual' : 'auto',
       });
+      if (validHm(body.shop_open)) S().shop_open = body.shop_open;
+      if (validHm(body.shop_close)) S().shop_close = body.shop_close;
+      if (Array.isArray(body.shop_days)) S().shop_days = body.shop_days.map(Number).join(',');
+      if (+body.barba_duration >= 5) S().barba_duration = String(+body.barba_duration);
       save();
       return { ok: true, settings: { ...S() } };
     }
     if (method === 'POST' && path === 'admin/password') fail('En la demostración no hay contraseña.');
+    if (method === 'POST' && path === 'admin/reset') { DB = seed(); save(); return { ok: true }; }
     fail('No encontrado', 404);
   }
 
@@ -448,12 +476,15 @@
 
   window.DEMO = {
     agendaBoot: () => ({
-      today: today(), user: 'Demo', bookingUrl: new URL('reservar.html', location.href).href, colors: COLORS, settings: { ...S() }, openAccess: true,
+      today: today(), user: 'Demo', bookingUrl: (() => { try { return new URL('index.html', location.href).href; } catch { return 'index.html'; } })(), colors: COLORS, settings: { ...S() }, openAccess: true,
     }),
     bookBoot: () => {
       const list = activeBarbers().map((b) => ({ ...barberPublic(b), next: nextAvail(b) }));
       if (list.length > 1 && S().allow_any === '1') list.unshift({ ...anyBarber(), next: nextAvail(null) });
-      return { barbers: list, shop: S().shop_name, address: S().address, phone: S().phone, whatsapp: waNum(S().whatsapp), home: 'index.html' };
+      return {
+        barbers: list, shop: S().shop_name, tagline: S().tagline, address: S().address, phone: S().phone, whatsapp: waNum(S().whatsapp),
+        hours: shopSchedule(), lead: +S().min_notice || 30, home: 'index.html', admin: 'admin.html',
+      };
     },
     reset: () => { localStorage.removeItem(KEY); location.reload(); },
   };

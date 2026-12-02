@@ -22,11 +22,14 @@
       <div class="t"><b id="shopName">Barbería Obregón</b><small id="homeDate">&nbsp;</small></div>
     </header>
     <div class="dash-grid">
+      <div class="dash-top">
+        <div id="nextCard"></div>
+        <div class="stats" id="stats"></div>
+      </div>
       <section class="card inbox-card" id="boxUnassigned" hidden></section>
       <section class="card inbox-card" id="boxUnconfirmed" hidden></section>
       <section class="card inbox-card" id="boxNext"></section>
-      <section class="card dcard" id="numbers"></section>
-      <section class="card dcard" id="room"></section>
+      <section class="card dcard" id="perBarber"></section>
     </div>
   </section>
 
@@ -57,16 +60,22 @@
     </div>
   </section>
 
-  <!-- Ajustes (incluye la entrada a Barberos) -->
-  <section class="section" data-section="settings" hidden>
-    <div class="sec-title"><h1>Ajustes</h1></div>
-    <div id="settingsBody"></div>
-  </section>
-
   <!-- Barberos -->
   <section class="section" data-section="barbers" hidden>
     <div class="sec-title" id="barbersHead"></div>
     <div id="barbersBody"></div>
+  </section>
+
+  <!-- Compartir: enlace y QR para reservar -->
+  <section class="section" data-section="share" hidden>
+    <div class="sec-title"><div><h1>Compartir</h1><p>Enlace y código QR para que tus clientes reserven</p></div></div>
+    <div id="shareBody"></div>
+  </section>
+
+  <!-- Ajustes -->
+  <section class="section" data-section="settings" hidden>
+    <div class="sec-title"><div><h1>Ajustes</h1><p>Datos y horario de la barbería</p></div></div>
+    <div id="settingsBody"></div>
   </section>
 
   <!-- Detalle / nueva cita -->
@@ -80,10 +89,12 @@
 
 <nav class="bottom-nav" aria-label="Secciones">
   <div class="pg" id="nav">
-    <button class="nav-item on" type="button" data-nav="home"><svg class="ico" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Inicio</button>
+    <button class="nav-item on" type="button" data-nav="home"><svg class="ico" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Inicio<span class="nav-badge" id="navBadge" hidden></span></button>
+    <button class="nav-item" type="button" data-nav="barbers"><svg class="ico" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg>Barberos</button>
     <div class="nav-center-wrap">
       <button class="nav-center" type="button" data-nav="agenda" aria-label="Agenda"><svg class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg></button>
     </div>
+    <button class="nav-item" type="button" data-nav="share"><svg class="ico" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>Compartir</button>
     <button class="nav-item" type="button" data-nav="settings"><svg class="ico" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>Ajustes</button>
   </div>
 </nav>
@@ -91,6 +102,7 @@
 
 <script>window.AGENDA_BOOT = DEMO.agendaBoot();</script>
 <script src="assets/js/common.js"></script>
+<script src="assets/vendor/qrcode.js"></script>
 <script src="assets/js/agenda.js"></script>
 </body>
 </html>

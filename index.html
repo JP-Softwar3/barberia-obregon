@@ -12,26 +12,14 @@
   <link rel="stylesheet" href="assets/css/app.css">
   <script src="assets/js/demo-api.js"></script>
 </head>
-<body data-base=".">
-<main class="entry">
-  <div class="entry-card glass">
-    <div class="brand-mark"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg></div>
-    <h1>Barbería Obregón</h1>
-    <p>Reserva tu corte en segundos</p>
+<body data-base="." class="page-white">
+<main class="capp" id="capp">
+  </main>
+<a class="wa-fab" id="waFab" href="#" target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp" hidden></a>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 
-    <a class="entry-opt" href="admin.html">
-        <span class="ic"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7"/><path d="M8 12h10"/><path d="M5 18h9"/><path d="M14 3v18"/></svg></span>
-        <span class="t"><b>Iniciar sesión</b><small>Agenda de la barbería</small></span>
-        <span class="go"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
-      </a>
-    <a class="entry-opt" href="reservar.html">
-      <span class="ic"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
-      <span class="t"><b>Soy cliente</b><small>Reservar una cita</small></span>
-      <span class="go dim"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
-    </a>
-
-    <p class="note">Demostración: los datos se guardan sólo en este teléfono.</p>
-  </div>
-</main>
+<script>window.BOOK_BOOT = DEMO.bookBoot();</script>
+<script src="assets/js/common.js"></script>
+<script src="assets/js/reservar.js"></script>
 </body>
 </html>
