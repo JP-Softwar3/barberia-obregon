@@ -4,7 +4,7 @@
    app/lib/agenda.php y app/handlers.php. */
 (() => {
   'use strict';
-  const KEY = 'barberia.demo.v2';
+  const KEY = 'barberia.demo.v3'; // v3: servicios y horario de la barbería (los datos de v2 no los tienen)
   const STEP = 15;
   const pad = (n) => String(n).padStart(2, '0');
   const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
