@@ -1267,3 +1267,15 @@ body[data-s="lookup"] .capp { padding-bottom: 0; }
 .al-card.al-simple.is-live { background: var(--bc, #fff); color: var(--text); border-color: var(--text); box-shadow: 0 0 0 1.5px var(--text); }
 .al-card.al-simple.is-live .t small { color: rgba(24, 24, 27, .7); }
 .al-card.al-simple.s-completada { opacity: .55; }
+/* Versión con Supabase: carga e inicio de sesión del panel */
+.sb-screen { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: 20px; background: var(--bg); }
+body.page-white .sb-screen { background: #fff; }
+.sb-card { display: grid; gap: 14px; width: min(380px, 100%); padding: 28px 22px; border: 1px solid var(--border); border-radius: var(--r); background: #fff; }
+.sb-card h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.sb-card.sb-center { justify-items: center; text-align: center; border: 0; background: transparent; }
+.sb-sub { margin: -8px 0 4px; color: var(--text-2); font-size: 13.5px; }
+.sb-mark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--text); color: #fff; }
+.sb-err { margin: 0; color: var(--red-text); font-size: 13px; }
+.sb-link { justify-self: center; color: var(--text-2); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.sb-spin { width: 28px; height: 28px; border: 3px solid var(--border); border-top-color: var(--text); border-radius: 50%; animation: sb-spin .8s linear infinite; }
+@keyframes sb-spin { to { transform: rotate(360deg); } }

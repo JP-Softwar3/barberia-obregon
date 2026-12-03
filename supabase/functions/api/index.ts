@@ -1,17 +1,47 @@
-/* Versión de demostración para GitHub Pages (sin PHP ni MySQL).
-   Responde las mismas rutas /api/... que el servidor real, pero guarda los
-   datos en este navegador (localStorage). La lógica es la misma que la de
-   app/lib/agenda.php y app/handlers.php. */
-(() => {
+// @ts-nocheck
+// Agenda de Barbería · Edge Function de Supabase ("api")
+// GENERADO por tools/supabase/build-function.php a partir de tools/pages/demo-api.js.
+// No lo edites a mano: cambia la lógica en demo-api.js y vuelve a generarlo.
+//
+// Responde las mismas rutas que la app (/api/days, /api/book, /api/admin/…) y guarda en las
+// tablas de Supabase (database/supabase.sql). El panel pide iniciar sesión (Supabase Auth) y
+// sólo deja pasar a usuarios con app_metadata.barberia_admin = true.
+import postgres from 'npm:postgres@3.4.5';
+import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
+
+const TZ = Deno.env.get('SHOP_TZ') || 'America/Hermosillo';
+const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 3, idle_timeout: 20 });
+
+// Hora de la barbería (la función corre en UTC)
+function wall() {
+  const p: Record<string, string> = {};
+  for (const x of new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date())) p[x.type] = x.value;
+  return p;
+}
+const today = () => { const p = wall(); return `${p.year}-${p.month}-${p.day}`; };
+const nowMin = () => { const p = wall(); return +p.hour * 60 + +p.minute + +p.second / 60; };
+/** "Ahora" como hora local escrita en UTC (igual que se guardan las fechas). */
+const nowMs = () => { const p = wall(); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second); };
+const nowTs = () => new Date(nowMs()).toISOString().slice(0, 19).replace('T', ' ');
+
+const DEFAULTS: Record<string, string> = {
+  shop_name: 'Barbería Obregón', tagline: 'Tu corte, a tu hora.', phone: '', address: 'C. González 360, Centro, 84000 Heroica Nogales, Son.', whatsapp: '',
+  hero_image: '', maps_url: 'https://share.google/2cvv5pG9YvTnHGfno', maps_coords: '31.325671294263078, -110.94613798196413',
+  whatsapp_cc: '52', default_duration: '30', barba_duration: '20', cejas_duration: '5', shop_open: '10:00', shop_close: '20:00', shop_days: '1,2,3,4,5,6',
+  days_ahead: '14', min_notice: '30', max_per_phone: '2', confirm_alert: '30', allow_any: '1', any_mode: 'auto',
+};
+
+// deno-lint-ignore no-explicit-any
+type Any = any;
+
+/** La lógica de la agenda sobre los datos cargados de una petición (sin estado compartido). */
+function makeApi(DB: Any) {
   'use strict';
-  const KEY = 'barberia.demo.v9'; // v9: colores pastel de los barberos
   const STEP = 15;
   const pad = (n) => String(n).padStart(2, '0');
   const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
   const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
-  const today = () => ymd(new Date());
-  const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; };
   const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   const DIAS_C = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -42,81 +72,13 @@
   const validSvc = (s) => svcList(s).join(',');
   const svcLabel = (s) => { const n = svcList(s).map((k) => SERVICES[k].toLowerCase()); const last = n.pop(); const t = n.length ? `${n.join(', ')} y ${last}` : last; return t[0].toUpperCase() + t.slice(1); };
 
-  // ---------- Datos ----------
-  function schedule(start, end) {
-    const s = {};
-    for (let k = 0; k < 7; k++) s[k] = { on: k !== 0, start, end };
-    return s;
-  }
-  function seed() {
-    const t = today(), t1 = addDays(t, 1), t2 = addDays(t, 2);
-    const db = {
-      settings: {
-        shop_name: 'Barbería Obregón', tagline: 'Tu corte, a tu hora.', phone: '6621234567', address: 'C. González 360, Centro, 84000 Heroica Nogales, Son.', whatsapp: '6621234567', hero_image: '', maps_url: 'https://share.google/2cvv5pG9YvTnHGfno', maps_coords: '31.325671294263078, -110.94613798196413',
-        whatsapp_cc: '52', default_duration: '30', barba_duration: '20', cejas_duration: '5', shop_open: '10:00', shop_close: '20:00', shop_days: '1,2,3,4,5,6',
-        days_ahead: '14', min_notice: '30', max_per_phone: '2',
-        confirm_alert: '30', allow_any: '1', any_mode: 'auto',
-      },
-      barbers: [
-        { id: 1, name: 'Luis Hernández', specialty: 'Fades y diseños', whatsapp: '', photo: 'uploads/luis.webp', color: '#bfd7f7', duration_min: null, dur_corte: 30, dur_barba: 20, dur_cejas: 5, schedule: null, break_start: '14:00', break_end: '15:00', active: true, archived: false, sort: 1 },
-        { id: 2, name: 'Carlos Méndez', specialty: 'Barba y toalla caliente', whatsapp: '', photo: 'uploads/carlos.webp', color: '#c9ecc5', duration_min: null, dur_corte: 35, dur_barba: 20, dur_cejas: 5, schedule: null, break_start: '15:00', break_end: '16:00', active: true, archived: false, sort: 2 },
-        { id: 3, name: 'Diego Ramírez', specialty: 'Cortes clásicos', whatsapp: '', photo: 'uploads/diego.webp', color: '#f9c6c9', duration_min: null, dur_corte: 30, dur_barba: 15, dur_cejas: 5, schedule: null, break_start: null, break_end: null, active: true, archived: false, sort: 3 },
-      ],
-      appts: [],
-      nextId: 1,
-    };
-    const now = nowMin();
-    // [día, barbero (0 = por asignar), hora, servicio, cliente, teléfono, nota, origen, tipo]
-    const plan = [
-      [t, 1, '10:00', 'corte', 'Juan Pérez', '5512345678', 'Degradado bajo', 'admin'],
-      [t, 1, '10:30', 'corte', 'Mario López', '5511112222', '', 'cliente'],
-      [t, 1, '11:15', 'corte', 'Pedro Gómez', '', '', 'admin'],
-      [t, 1, '12:30', 'corte,barba', 'Andrés Ruiz', '5533334444', 'Dejar largo arriba', 'cliente'],
-      [t, 1, '16:00', 'corte,barba', 'Roberto Silva', '5555556666', '', 'admin'],
-      [t, 1, '17:15', 'corte', 'Óscar Torres', '5544445555', '', 'cliente'],
-      [t, 2, '10:30', 'corte', 'Fernando Díaz', '5566667777', '', 'admin'],
-      [t, 2, '11:45', 'corte,barba', 'Iván Castro', '5577778888', 'Toalla caliente', 'admin'],
-      [t, 2, '13:00', 'corte', 'Emilio Vargas', '5588889999', '', 'cliente'],
-      [t, 2, '16:30', 'corte,barba', 'Saúl Reyes', '5501010101', '', 'admin'],
-      [t, 2, '18:00', 'barba', 'Pablo Ríos', '5502020202', '', 'cliente'],
-      [t, 3, '10:00', 60, '', '', 'Junta con proveedor', 'admin', 'bloqueo'],
-      [t, 3, '12:15', 'corte', 'Raúl Ortiz', '5512121212', 'Diseño en la nuca', 'admin'],
-      [t, 3, '14:00', 'barba', 'Tomás Lara', '5534343434', '', 'cliente'],
-      [t, 3, '18:00', 'corte,barba', 'Hugo Morales', '5599990000', '', 'admin'],
-      [t, 0, '17:00', 'corte', 'Kevin Soto', '5511223344', '', 'cliente'],
-      [t1, 1, '11:00', 'corte', 'Luis Mora', '5523232323', '', 'cliente'],
-      [t1, 2, '12:00', 'corte,barba', 'Carlos Paz', '5545454545', '', 'admin'],
-      [t1, 0, '13:00', 'corte', 'Jorge Lima', '5567676767', '', 'cliente'],
-      [t1, 3, '16:30', 'corte', 'Abel Núñez', '5578787878', 'Fade alto', 'cliente'],
-      [t2, 3, '15:00', 'barba', 'Iker Soto', '5556565656', '', 'admin'],
-      [t1, 2, '16:00', 'corte,cejas', 'Cliente de prueba', '6311234567', 'Cita de prueba para Consultar cita', 'cliente'],
-    ];
-    DB = db; // serviceDur usa los ajustes de esta base nueva
-    for (const [date, barber, hm, svc, name, phone, notes, source, kind = 'cita'] of plan) {
-      const start = hmMin(hm);
-      const b = db.barbers.find((x) => x.id === barber) || {};
-      const dur = kind === 'bloqueo' ? svc : serviceDur(b, svc);
-      const past = date === t && start + dur <= now;
-      const status = past && kind === 'cita' ? (name === 'Pedro Gómez' ? 'no_asistio' : 'completada') : 'confirmada';
-      db.appts.push({
-        id: db.nextId++, barber_id: barber || null, kind, service: kind === 'cita' ? svc : null, client_name: name, client_phone: phone, notes, date, start, end: start + dur,
-        status, source, code: newCode(db), created: Date.now() - 86400000, confirmed: source === 'admin' || past, confirm_sent: false,
-      });
-    }
-    return db;
-  }
   function newCode(db) {
     const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let c;
     do { c = Array.from({ length: 8 }, () => abc[Math.floor(Math.random() * abc.length)]).join(''); } while (db.appts.some((a) => a.code === c));
     return c;
   }
-  let DB;
   const S = () => DB.settings;
-  try { DB = JSON.parse(localStorage.getItem(KEY)); } catch { DB = null; }
-  if (!DB || !DB.barbers) { DB = seed(); }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch { /* sin espacio */ } };
-  save();
 
   // ---------- Lógica (igual que el servidor) ----------
   /** Minutos que aparta la cita con ese barbero (la suma de los servicios elegidos). */
@@ -257,7 +219,7 @@
     });
     const unconfirmed = sorted.filter((a) => a.kind === 'cita' && a.status === 'confirmada' && !a.confirmed && minsLeft(a) >= -15).slice(0, 30).map(card);
     const next = sorted.filter((a) => a.date === t0 && a.kind === 'cita' && a.status === 'confirmada' && a.end > n).slice(0, 8).map(card);
-    return { unassigned, unconfirmed, next, now_ts: Math.floor(Date.now() / 1000) };
+    return { unassigned, unconfirmed, next, now_ts: Math.floor(nowMs() / 1000) };
   }
 
   function adminDay(date) {
@@ -277,7 +239,7 @@
     let rs = starts.length ? Math.floor(Math.min(...starts) / 60) * 60 : 540;
     let re = ends.length ? Math.ceil(Math.max(...ends) / 60) * 60 : 1200;
     if (re - rs < 240) re = Math.min(1440, rs + 240);
-    const recent = DB.appts.filter((a) => a.source === 'cliente' && Date.now() - a.created < 15 * 60000).sort((a, b) => b.id - a.id).slice(0, 10)
+    const recent = DB.appts.filter((a) => a.source === 'cliente' && nowMs() - a.created < 15 * 60000).sort((a, b) => b.id - a.id).slice(0, 10)
       .map((a) => ({ id: a.id, name: a.client_name, barber: barberName(a.barber_id) ?? 'cualquier barbero (por asignar)', when: `${diaRel(a.date)} ${minLabel(a.start)}` }));
     return {
       ok: true, date, label: fechaLarga(date), range: [rs, re], rows,
@@ -287,7 +249,7 @@
     };
   }
 
-  const fileToDataUrl = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+  const fileToDataUrl = async (f) => `data:${f.type || 'image/jpeg'};base64,${encodeBase64(new Uint8Array(await f.arrayBuffer()))}`;
 
   // ---------- Rutas ----------
   async function route(method, path, q, body) {
@@ -346,9 +308,8 @@
         if (!available(b, date, svc).includes(min)) fail('Ese horario se acaba de ocupar. Elige otro, por favor.');
         dur = serviceDur(b, svc);
       }
-      const a = { id: DB.nextId++, barber_id: b ? b.id : null, kind: 'cita', service: svc, client_name: name, client_phone: phone, notes: String(body.notes || '').slice(0, 300), date, start: min, end: min + dur, status: 'confirmada', source: 'cliente', code: newCode(DB), created: Date.now(), confirmed: false, confirm_sent: false };
+      const a = { id: DB.nextId++, barber_id: b ? b.id : null, kind: 'cita', service: svc, client_name: name, client_phone: phone, notes: String(body.notes || '').slice(0, 300), date, start: min, end: min + dur, status: 'confirmada', source: 'cliente', code: newCode(DB), created: nowMs(), confirmed: false, confirm_sent: false };
       DB.appts.push(a);
-      save();
       const startIso = `${date}T${minHm(min)}:00`, endIso = `${date}T${minHm(min + dur)}:00`;
       return { ok: true, code: a.code, barber: b ? barberPublic(b) : null, pending: !b, service: svc, service_label: svcLabel(svc), duration: dur, phone, date_label: fechaLarga(date), time_label: `${minLabel(min)} – ${minLabel(min + dur)}`, start: startIso, end: endIso, manage_url: 'cita.html?c=' + a.code };
       } catch (e) { if (old) old.status = 'confirmada'; throw e; }
@@ -379,7 +340,6 @@
       if (!a) fail('No encontramos esa cita.', 404);
       if (a.status !== 'confirmada' || a.date < today() || (a.date === today() && a.start <= nowMin())) fail('Esta cita ya no se puede cancelar en línea. Llámanos, por favor.');
       a.status = 'cancelada';
-      save();
       return { ok: true };
     }
 
@@ -404,8 +364,7 @@
       }
       const data = { barber_id: b ? b.id : null, kind, service: kind === 'cita' && body.service ? validSvc(body.service) : null, client_name: name, client_phone: digits(body.phone), notes: String(body.notes || ''), date: body.date, start: s, end: e, status };
       if (cur) Object.assign(cur, data);
-      else DB.appts.push({ id: DB.nextId++, ...data, source: 'admin', code: newCode(DB), created: Date.now(), confirmed: true, confirm_sent: false });
-      save();
+      else DB.appts.push({ id: DB.nextId++, ...data, source: 'admin', code: newCode(DB), created: nowMs(), confirmed: true, confirm_sent: false });
       return { ok: true };
     }
     m = path.match(/^admin\/appointments\/(\d+)\/(status|delete|confirm)$/);
@@ -421,7 +380,6 @@
         }
         a.status = body.status;
       }
-      save();
       return { ok: true };
     }
     if (method === 'POST' && path === 'admin/barbers') {
@@ -443,12 +401,10 @@
       if (get('remove_photo')) b.photo = null;
       const photo = get('photo');
       if (photo && photo.size) b.photo = await fileToDataUrl(photo);
-      save();
       return { ok: true, barber: barberAdmin(b) };
     }
     if (method === 'POST' && path === 'admin/barbers/order') {
       (body.ids || []).forEach((id, i) => { const b = DB.barbers.find((x) => x.id === +id); if (b) b.sort = i + 1; });
-      save();
       return { ok: true };
     }
     m = path.match(/^admin\/barbers\/(\d+)\/delete$/);
@@ -457,9 +413,8 @@
       if (!b) fail('Ese barbero ya no existe.', 404);
       const future = DB.appts.filter((a) => a.barber_id === b.id && a.status === 'confirmada' && a.kind === 'cita' && a.date >= today()).length;
       if (future) fail(`Tiene ${future} ${future === 1 ? 'cita próxima' : 'citas próximas'}. Muévelas o cancélalas antes, o desactívalo para ocultarlo a los clientes.`);
-      if (DB.appts.some((a) => a.barber_id === b.id)) Object.assign(b, { archived: true, active: false });
+      if (b._hist || DB.appts.some((a) => a.barber_id === b.id)) Object.assign(b, { archived: true, active: false });
       else DB.barbers = DB.barbers.filter((x) => x !== b);
-      save();
       return { ok: true };
     }
     if (method === 'POST' && path === 'admin/settings') {
@@ -480,57 +435,152 @@
       if (Array.isArray(body.shop_days)) S().shop_days = body.shop_days.map(Number).join(',');
       if (+body.barba_duration >= 5) S().barba_duration = String(+body.barba_duration);
       if (+body.cejas_duration >= 5) S().cejas_duration = String(+body.cejas_duration);
-      save();
       return { ok: true, settings: { ...S() } };
     }
     if (method === 'POST' && path === 'admin/hero') {
       if (get('remove')) S().hero_image = '';
       else if (get('photo')?.size) S().hero_image = await fileToDataUrl(get('photo'));
       else fail('No se recibió ninguna imagen.');
-      save();
       return { ok: true, settings: { ...S() } };
     }
-    if (method === 'POST' && path === 'admin/password') fail('En la demostración no hay contraseña.');
-    if (method === 'POST' && path === 'admin/reset') { DB = seed(); save(); return { ok: true }; }
+    if (method === 'POST' && path === 'admin/password') fail('La contraseña se cambia en Supabase → Authentication.');
     fail('No encontrado', 404);
   }
 
-  // Intercepta las llamadas a /api/ y las responde aquí mismo
-  const realFetch = window.fetch.bind(window);
-  window.fetch = async (input, opts = {}) => {
-    const url = typeof input === 'string' ? input : input.url;
-    const m = url.match(/\/api\/([^?]+)(?:\?(.*))?$/);
-    if (!m) return realFetch(input, opts);
-    let body = null;
-    if (opts.body instanceof FormData) body = opts.body;
-    else if (opts.body) { try { body = JSON.parse(opts.body); } catch { body = {}; } }
-    const res = (data, status) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
-    try {
-      return res(await route((opts.method || 'GET').toUpperCase(), m[1], new URLSearchParams(m[2] || ''), body || {}), 200);
-    } catch (e) {
-      return res({ ok: false, error: e.message || 'Ocurrió un error.' }, e.status || 422);
+
+  function boot(kind: string) {
+    if (kind === 'agenda') return { ok: true, today: today(), user: '', colors: COLORS, settings: { ...S() }, openAccess: false };
+    const list = activeBarbers().map((b: Any) => ({ ...barberPublic(b), next: nextAvail(b) }));
+    if (list.length > 1 && S().allow_any === '1') list.unshift({ ...anyBarber(), next: nextAvail(null) });
+    return {
+      ok: true, barbers: list, shop: S().shop_name, tagline: S().tagline, address: S().address, phone: S().phone, whatsapp: waNum(S().whatsapp),
+      hours: shopSchedule(), lead: +S().min_notice || 30, heroImage: S().hero_image || null, maps: S().maps_url || '', coords: S().maps_coords || '', home: './', admin: './admin',
+    };
+  }
+  return { route, boot };
+}
+
+// ---------- Tablas ⇄ datos de la lógica ----------
+const num = (v: Any) => (v === null || v === undefined ? null : Number(v));
+async function load(db: Any, from: string, code: string) {
+  const settings = { ...DEFAULTS };
+  for (const r of await db`select k, v from settings`) settings[r.k] = r.v;
+  const barbers = (await db`select b.*, exists(select 1 from appointments a where a.barber_id = b.id) as hist from barbers b`).map((b: Any) => ({
+    id: b.id, name: b.name, specialty: b.specialty, whatsapp: b.whatsapp || '', photo: b.photo, color: b.color, duration_min: num(b.duration_min),
+    dur_corte: num(b.dur_corte), dur_barba: num(b.dur_barba), dur_cejas: num(b.dur_cejas), schedule: b.schedule ? JSON.parse(b.schedule) : null,
+    break_start: b.break_start, break_end: b.break_end, active: b.active === 1, archived: b.archived === 1, sort: b.sort, _hist: b.hist,
+  }));
+  const appts = (await db`
+    select id, barber_id, kind, service, client_name, client_phone, notes, status, source, code,
+      to_char(starts_at, 'YYYY-MM-DD') as d,
+      (extract(hour from starts_at) * 60 + extract(minute from starts_at))::int as s,
+      (extract(epoch from (ends_at - date_trunc('day', starts_at))) / 60)::int as e,
+      (extract(epoch from created_at) * 1000)::bigint as created,
+      confirmed_at is not null as confirmed, confirm_sent_at is not null as sent
+    from appointments where starts_at >= ${from + ' 00:00:00'} or code = ${code}`).map((a: Any) => ({
+    id: a.id, barber_id: a.barber_id, kind: a.kind, service: a.service, client_name: a.client_name, client_phone: a.client_phone, notes: a.notes,
+    date: a.d, start: a.s, end: a.e, status: a.status, source: a.source, code: a.code, created: Number(a.created), confirmed: a.confirmed, confirm_sent: a.sent,
+  }));
+  const [{ m }] = await db`select coalesce(max(id), 0)::int as m from appointments`;
+  return { settings, barbers, appts, nextId: m + 1 };
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const ts = (date: string, min: number) => {
+  const d = new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) + min * 60000);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:00`;
+};
+const barberRow = (b: Any) => ({
+  name: b.name, specialty: b.specialty || '', whatsapp: b.whatsapp || null, photo: b.photo || null, color: b.color, duration_min: b.duration_min ?? null,
+  dur_corte: b.dur_corte ?? null, dur_barba: b.dur_barba ?? null, dur_cejas: b.dur_cejas ?? null, schedule: b.schedule ? JSON.stringify(b.schedule) : null,
+  break_start: b.break_start || null, break_end: b.break_end || null, active: b.active ? 1 : 0, archived: b.archived ? 1 : 0, sort: b.sort || 0,
+});
+const apptRow = (a: Any) => ({
+  barber_id: a.barber_id || null, kind: a.kind, service: a.service || null, client_name: a.client_name || '', client_phone: a.client_phone || '', notes: a.notes || '',
+  starts_at: ts(a.date, a.start), ends_at: ts(a.date, a.end), status: a.status, source: a.source, code: a.code,
+});
+
+/** Guarda sólo lo que cambió la petición. */
+async function persist(db: Any, before: Any, after: Any) {
+  for (const [k, v] of Object.entries(after.settings)) {
+    if (before.settings[k] !== v) await db`insert into settings (k, v) values (${k}, ${String(v ?? '')}) on conflict (k) do update set v = excluded.v`;
+  }
+  const oldB = new Map(before.barbers.map((b: Any) => [b.id, JSON.stringify(barberRow(b))]));
+  for (const b of after.barbers) {
+    const row = barberRow(b);
+    if (!oldB.has(b.id)) await db`insert into barbers ${db({ id: b.id, ...row })}`;
+    else if (oldB.get(b.id) !== JSON.stringify(row)) await db`update barbers set ${db(row)} where id = ${b.id}`;
+  }
+  for (const id of oldB.keys()) if (!after.barbers.some((b: Any) => b.id === id)) await db`delete from barbers where id = ${id}`;
+  await db`select setval(pg_get_serial_sequence('barbers', 'id'), greatest((select coalesce(max(id), 0) from barbers), 1))`;
+
+  const now = nowTs();
+  const oldA = new Map(before.appts.map((a: Any) => [a.id, JSON.stringify([apptRow(a), a.confirmed, a.confirm_sent])]));
+  for (const a of after.appts) {
+    const row = apptRow(a);
+    if (!oldA.has(a.id)) {
+      await db`insert into appointments ${db({ id: a.id, ...row, created_at: now, confirmed_at: a.confirmed ? now : null, confirm_sent_at: a.confirm_sent ? now : null })}`;
+    } else if (oldA.get(a.id) !== JSON.stringify([row, a.confirmed, a.confirm_sent])) {
+      await db`update appointments set ${db({ ...row, updated_at: now })},
+        confirmed_at = case when ${a.confirmed} then coalesce(confirmed_at, ${now}::timestamp) else null end,
+        confirm_sent_at = case when ${a.confirm_sent} then coalesce(confirm_sent_at, ${now}::timestamp) else null end
+        where id = ${a.id}`;
     }
-  };
+  }
+  for (const id of oldA.keys()) if (!after.appts.some((a: Any) => a.id === id)) await db`delete from appointments where id = ${id}`;
+  await db`select setval(pg_get_serial_sequence('appointments', 'id'), greatest((select coalesce(max(id), 0) from appointments), 1))`;
+}
 
-  // "Salir" del panel regresa al inicio de la demostración
-  const realSubmit = HTMLFormElement.prototype.submit;
-  HTMLFormElement.prototype.submit = function () {
-    if (/admin\/logout/.test(this.getAttribute('action') || '')) { location.href = 'index.html'; return; }
-    return realSubmit.call(this);
-  };
+// ---------- Acceso al panel (Supabase Auth) ----------
+async function requireAdmin(req: Request) {
+  const token = req.headers.get('x-user-token');
+  const key = req.headers.get('apikey') || Deno.env.get('SUPABASE_ANON_KEY') || '';
+  const err = (msg: string, status: number) => Object.assign(new Error(msg), { status });
+  if (!token) throw err('Inicia sesión para entrar al panel.', 401);
+  const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1/user`, { headers: { apikey: key, Authorization: `Bearer ${token}` } });
+  if (!r.ok) throw err('Tu sesión terminó. Inicia sesión de nuevo.', 401);
+  const u = await r.json();
+  if (u?.app_metadata?.barberia_admin !== true) throw err('Esta cuenta no tiene acceso al panel de la barbería.', 403);
+}
 
-  window.DEMO = {
-    agendaBoot: () => ({
-      today: today(), user: 'Demo', bookingUrl: (() => { try { return new URL('index.html', location.href).href; } catch { return 'index.html'; } })(), colors: COLORS, settings: { ...S() }, openAccess: true,
-    }),
-    bookBoot: () => {
-      const list = activeBarbers().map((b) => ({ ...barberPublic(b), next: nextAvail(b) }));
-      if (list.length > 1 && S().allow_any === '1') list.unshift({ ...anyBarber(), next: nextAvail(null) });
-      return {
-        barbers: list, shop: S().shop_name, tagline: S().tagline, address: S().address, phone: S().phone, whatsapp: waNum(S().whatsapp),
-        hours: shopSchedule(), lead: +S().min_notice || 30, heroImage: S().hero_image || null, maps: S().maps_url || '', coords: S().maps_coords || '', home: 'index.html', admin: 'admin.html',
-      };
-    },
-    reset: () => { localStorage.removeItem(KEY); location.reload(); },
-  };
-})();
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'apikey, authorization, content-type, x-client-info, x-user-token',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+};
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' } });
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  const url = new URL(req.url);
+  const path = (url.pathname.split('/api/')[1] || '').replace(/\/+$/, '');
+  const method = req.method.toUpperCase();
+  try {
+    if (path.startsWith('admin/') || path === 'boot/agenda') await requireAdmin(req);
+    let body: Any = {};
+    const ct = req.headers.get('content-type') || '';
+    if (method === 'POST' && ct.includes('multipart/form-data')) body = await req.formData();
+    else if (method === 'POST' && ct.includes('json')) body = await req.json().catch(() => ({}));
+    // Se cargan las citas de los últimos 60 días (o desde la semana que se pide) y las del código consultado
+    const qd = url.searchParams.get('date') || '';
+    let from = new Date(nowMs() - 60 * 86400000).toISOString().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(qd) && qd < from) from = new Date(Date.parse(qd) - 7 * 86400000).toISOString().slice(0, 10);
+    const code = (url.searchParams.get('c') || path.match(/^cita\/([A-Za-z0-9]+)\//)?.[1] || (typeof body?.get === 'function' ? '' : body?.replace) || '').toUpperCase();
+    const write = method === 'POST';
+    const out = await sql.begin(async (db: Any) => {
+      // Una escritura a la vez: dos clientes no pueden tomar el mismo horario
+      if (write) await db`lock table appointments in share row exclusive mode`;
+      const data = await load(db, from, code);
+      const before = JSON.parse(JSON.stringify(data));
+      const api = makeApi(data);
+      const res = path.startsWith('boot/') ? api.boot(path.slice(5)) : await api.route(method, path, url.searchParams, body);
+      if (write) await persist(db, before, data);
+      return res;
+    });
+    return json(out);
+  } catch (e) {
+    const status = (e as Any)?.status;
+    if (!status) console.error(e);
+    return json({ ok: false, error: status ? (e as Error).message : 'Ocurrió un error. Intenta de nuevo.' }, status || 500);
+  }
+});

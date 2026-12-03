@@ -82,7 +82,9 @@
     let data = null;
     try { data = await res.json(); } catch { /* respuesta no JSON */ }
     if (res.status === 401 && path.startsWith('/api/admin')) {
-      location.href = BASE + '/admin/login';
+      // Versión con Supabase: se vuelve a pedir la sesión ahí mismo
+      if (window.SB) window.SB.relogin(data?.error);
+      else location.href = BASE + '/admin/login';
     }
     if (!res.ok || !data || data.ok === false) {
       throw new Error(data?.error || 'Ocurrió un error inesperado. Intenta de nuevo.');
