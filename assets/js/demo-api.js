@@ -4,7 +4,7 @@
    app/lib/agenda.php y app/handlers.php. */
 (() => {
   'use strict';
-  const KEY = 'barberia.demo.v8'; // v8: varios servicios por cita y cejas
+  const KEY = 'barberia.demo.v9'; // v9: colores pastel de los barberos
   const STEP = 15;
   const pad = (n) => String(n).padStart(2, '0');
   const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -30,7 +30,7 @@
   const initials = (n) => String(n).trim().split(/\s+/).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
   const digits = (s) => String(s || '').replace(/\D+/g, '').slice(0, 15);
   const fail = (msg, status = 422) => { const e = new Error(msg); e.status = status; throw e; };
-  const COLORS = ['#a1a1aa', '#8a9bb0', '#93a898', '#b3a38c', '#a596ad', '#b59292', '#8aa6a6', '#d4d4d8'];
+  const COLORS = ['#f9c6c9', '#fcd9b6', '#fdeaa7', '#c9ecc5', '#b9e6e6', '#bfd7f7', '#d4cdf7', '#f3c9e8'];
   // El cliente puede elegir varios: se guardan juntos, p. ej. "corte,barba,cejas"
   const SERVICES = { corte: 'Corte', barba: 'Barba', cejas: 'Cejas' };
   const svcList = (s) => {
@@ -58,9 +58,9 @@
         confirm_alert: '30', allow_any: '1', any_mode: 'auto',
       },
       barbers: [
-        { id: 1, name: 'Luis Hernández', specialty: 'Fades y diseños', whatsapp: '', photo: 'uploads/luis.webp', color: '#a1a1aa', duration_min: null, dur_corte: 30, dur_barba: 20, dur_cejas: 5, schedule: null, break_start: '14:00', break_end: '15:00', active: true, archived: false, sort: 1 },
-        { id: 2, name: 'Carlos Méndez', specialty: 'Barba y toalla caliente', whatsapp: '', photo: 'uploads/carlos.webp', color: '#8a9bb0', duration_min: null, dur_corte: 35, dur_barba: 20, dur_cejas: 5, schedule: null, break_start: '15:00', break_end: '16:00', active: true, archived: false, sort: 2 },
-        { id: 3, name: 'Diego Ramírez', specialty: 'Cortes clásicos', whatsapp: '', photo: 'uploads/diego.webp', color: '#a596ad', duration_min: null, dur_corte: 30, dur_barba: 15, dur_cejas: 5, schedule: null, break_start: null, break_end: null, active: true, archived: false, sort: 3 },
+        { id: 1, name: 'Luis Hernández', specialty: 'Fades y diseños', whatsapp: '', photo: 'uploads/luis.webp', color: '#bfd7f7', duration_min: null, dur_corte: 30, dur_barba: 20, dur_cejas: 5, schedule: null, break_start: '14:00', break_end: '15:00', active: true, archived: false, sort: 1 },
+        { id: 2, name: 'Carlos Méndez', specialty: 'Barba y toalla caliente', whatsapp: '', photo: 'uploads/carlos.webp', color: '#c9ecc5', duration_min: null, dur_corte: 35, dur_barba: 20, dur_cejas: 5, schedule: null, break_start: '15:00', break_end: '16:00', active: true, archived: false, sort: 2 },
+        { id: 3, name: 'Diego Ramírez', specialty: 'Cortes clásicos', whatsapp: '', photo: 'uploads/diego.webp', color: '#f9c6c9', duration_min: null, dur_corte: 30, dur_barba: 15, dur_cejas: 5, schedule: null, break_start: null, break_end: null, active: true, archived: false, sort: 3 },
       ],
       appts: [],
       nextId: 1,

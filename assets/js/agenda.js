@@ -16,6 +16,7 @@
   const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const SECTIONS = ['home', 'barbers', 'agenda', 'share', 'settings', 'appt'];
+  const HASHES_START = { agenda: 'agenda', barbers: 'barberos', share: 'compartir', settings: 'ajustes' };
   // Una cita puede llevar varios servicios: "corte,barba,cejas"
   const SVC = { corte: 'Corte', barba: 'Barba', cejas: 'Cejas' };
   const svcArr = (s) => (s === 'ambos' ? ['corte', 'barba'] : String(s || '').split(',').filter((k) => SVC[k]));
@@ -79,11 +80,14 @@
       if (!silent) toast(e.message, 'error', 5000);
     }
   }
+  // Al recargar se abre el apartado en el que estabas
+  let startSection = Object.keys(HASHES_START).find((k) => HASHES_START[k] === location.hash.slice(1)) || null;
   function apply(d) {
     notifyNew(d);
     state.data = d;
     state.fetchedAt = performance.now();
     render();
+    if (startSection) { const s = startSection; startSection = null; showSection(s, null, { instant: true }); }
     if (state.scrolledFor !== d.date && state.section === 'agenda') {
       state.scrolledFor = d.date;
       requestAnimationFrame(() => scrollToNow(false));
@@ -440,7 +444,7 @@
       const b = barberById(a.barber_id) || PENDING;
       const live = isToday && a.status === 'confirmada' && n.min >= a.start_min && n.min < a.end_min;
       html += `<div class="al-row"><div class="al-time"><b>${s12(a.start_min)}</b><span>${ampm(a.start_min)}</span></div>
-        <button class="al-card al-simple s-${a.status} ${live ? 'is-live' : ''}" type="button" data-id="${a.id}">
+        <button class="al-card al-simple s-${a.status} ${live ? 'is-live' : ''}" type="button" data-id="${a.id}" style="--bc:${esc(b.color || '#e4e4e7')}">
           <span class="t"><b>${esc(a.name)}</b><small>Barbero: ${esc(b.name)}</small></span></button></div>`;
     }
     if (!nowPlaced) html += nowRow();
@@ -510,7 +514,10 @@
     if (a.barber_id === 0) cls.push('is-pending');
     if (state.prevIds && !state.prevIds.has(a.id)) cls.push('is-new');
     const title = a.kind === 'bloqueo' ? a.notes || 'Bloqueado' : a.name;
-    return `<div class="${cls.join(' ')}" data-id="${a.id}" tabindex="0" role="button" aria-label="${esc(title)}, ${label12(a.start_min)}" style="--x:${x}px;--w:${w}px">
+    // Cada cliente con el color de su barbero
+    const bc = a.kind === 'cita' && a.barber_id ? barberById(a.barber_id)?.color : null;
+    if (bc) cls.push('has-c');
+    return `<div class="${cls.join(' ')}" data-id="${a.id}" tabindex="0" role="button" aria-label="${esc(title)}, ${label12(a.start_min)}" style="--x:${x}px;--w:${w}px${bc ? ';--bc:' + esc(bc) : ''}">
       <span class="ic">${icon(apptIcon(a), 13)}</span><span class="tx"><b>${esc(title)}</b><small>${s12(a.start_min)}–${s12(a.end_min)}</small></span></div>`;
   }
 
@@ -1478,10 +1485,13 @@
   // =====================================================================
   //  Navegación entre apartados
   // =====================================================================
-  function showSection(name, after) {
+  // El apartado queda en la dirección (#agenda, #ajustes…) para que al recargar se quede ahí
+  const HASHES = { home: '', agenda: 'agenda', barbers: 'barberos', share: 'compartir', settings: 'ajustes' };
+  function showSection(name, after, { instant = false } = {}) {
     const cur = state.section;
     UI.closeDD();
     if (name === cur) { after?.(); return; }
+    if (name in HASHES) { try { history.replaceState(null, '', location.href.split('#')[0] + (HASHES[name] ? '#' + HASHES[name] : '')); } catch { /* sin historial */ } }
     const outEl = $(`[data-section="${cur}"]`);
     const inEl = $(`[data-section="${name}"]`);
     const dir = SECTIONS.indexOf(name) > SECTIONS.indexOf(cur) ? 1 : -1;
@@ -1507,9 +1517,9 @@
       after?.();
       // Sin doble animación: el contenido ya entra con el apartado
       $$('.enter', inEl).forEach((x) => x.classList.remove('enter'));
-      if (!reduceMotion) inEl.animate([{ transform: `translateX(${dir * 14}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+      if (!reduceMotion && !instant) inEl.animate([{ transform: `translateX(${dir * 14}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.16, 1, .3, 1)' });
     };
-    if (reduceMotion) { enter(); return; }
+    if (reduceMotion || instant) { enter(); return; }
     outEl.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${-dir * 10}px)`, opacity: 0 }], { duration: 120, easing: 'cubic-bezier(.4, 0, 1, 1)' }).onfinish = enter;
   }
   function syncNav(from, to) {
