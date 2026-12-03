@@ -11,14 +11,18 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   // ---------- Sesión del panel ----------
-  const getSession = () => { try { return JSON.parse(localStorage.getItem(SKEY)); } catch { return null; } };
-  const setSession = (s) => { try { if (s) localStorage.setItem(SKEY, JSON.stringify(s)); else localStorage.removeItem(SKEY); } catch { /* sin almacenamiento */ } };
+  // La sesión vive sólo mientras el panel está abierto (sessionStorage): al volver a abrirlo
+  // siempre pide correo y contraseña. El servidor (Edge Function) la verifica en cada consulta.
+  const getSession = () => { try { return JSON.parse(sessionStorage.getItem(SKEY)); } catch { return null; } };
+  const setSession = (s) => { try { if (s) sessionStorage.setItem(SKEY, JSON.stringify(s)); else sessionStorage.removeItem(SKEY); } catch { /* sin almacenamiento */ } };
+  const lastEmail = () => { try { return localStorage.getItem(SKEY + '.email') || ''; } catch { return ''; } };
   async function authCall(grant, body) {
     const r = await realFetch(`${AUTH}/token?grant_type=${grant}`, { method: 'POST', headers: { apikey: CFG.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(/invalid/i.test(d.error_description || d.msg || d.error || '') ? 'Correo o contraseña incorrectos.' : (d.error_description || d.msg || 'No se pudo iniciar sesión.'));
     const s = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600), email: d.user?.email || '' };
     setSession(s);
+    try { if (s.email) localStorage.setItem(SKEY + '.email', s.email); } catch { /* sin almacenamiento */ }
     return s;
   }
   /** Token vigente (se renueva solo un minuto antes de vencer). */
@@ -82,7 +86,7 @@
         <span class="sb-mark">${SCISSORS}</span>
         <h1>Panel de la barbería</h1>
         <p class="sb-sub">Entra con tu correo y contraseña.</p>
-        <label class="field"><span>Correo</span><input name="email" type="email" autocomplete="username" inputmode="email" value="${esc(getSession()?.email || '')}" required></label>
+        <label class="field"><span>Correo</span><input name="email" type="email" autocomplete="username" inputmode="email" value="${esc(lastEmail())}" required></label>
         <label class="field"><span>Contraseña</span><input name="pass" type="password" autocomplete="current-password" required></label>
         <p class="sb-err" ${msg ? '' : 'hidden'}>${esc(msg)}</p>
         <button class="btn btn-primary btn-lg btn-block" type="submit">Entrar</button>
