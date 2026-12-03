@@ -16,6 +16,8 @@
   const safe = (fn) => { try { fn(); } catch { /* navegador sin historial o sin almacenamiento */ } };
   const readJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const team = B.barbers.filter((b) => !b.any);
+  // Una sola opción (p. ej. aún no hay barberos: "cualquiera"): se salta el paso de elegir barbero
+  const oneBarber = B.barbers.length === 1;
   // Servicios: se pueden elegir varios (se guardan juntos: "corte,cejas")
   const SVC = { corte: 'Corte', barba: 'Barba', cejas: 'Cejas' };
   const SVC_SUB = { corte: 'Tijera o máquina', barba: 'Perfilado con navaja', cejas: 'Perfilado de cejas' };
@@ -148,12 +150,12 @@
         <span class="t"><b>Instala la app</b><small>Agenda más rápido desde tu pantalla de inicio</small></span>
         <button class="btn btn-sm" type="button" data-install>Instalar</button>
         <button class="icon-btn sm" type="button" data-tipx aria-label="Ocultar">${icon('x', 14)}</button></div>` : ''}
-      <section class="csec">
+      ${team.length ? `<section class="csec">
         <div class="csec-h"><h3>Nuestros barberos</h3><small>Toca uno para agendar con él</small></div>
         <div class="bwrap">${team.map((b) => `
           <button class="bcard" type="button" data-start="${b.id}">${ph(b)}
             <b>${esc(b.name)}</b><small>${esc(b.specialty || 'Barbero')}</small></button>`).join('')}</div>
-      </section>
+      </section>` : ''}
       ${mapOk ? `<section class="csec cmap">
         <div class="csec-h"><h3>Cómo llegar</h3>${B.address ? `<small>${esc(shortAddr())}</small>` : ''}</div>
         ${B.address || coords() ? `<div class="map-frame"><iframe src="${esc(mapEmbed())}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Mapa de ${esc(B.shop)}" allowfullscreen></iframe></div>` : ''}
@@ -198,7 +200,7 @@
         const h = dayHours(d);
         return `<div class="${d === td ? 'today' : ''}"><span>${DIAS[d]}${d === td ? ' · hoy' : ''}</span><span>${h ? range12(h) : 'Cerrado'}</span></div>`;
       }).join('')}</div></div>
-      <section class="csec dayv">
+      ${team.length ? `<section class="csec dayv">
         <div class="csec-h"><h3>Agenda del día</h3></div>
         <div class="cdays" data-hdays>${hoursDays().map((d) => `<button class="cday ${d.off ? 'off' : ''}" type="button" data-hday="${d.date}" ${d.off ? 'disabled' : ''}>
           <span class="dw">${d.dw}</span><span class="dn">${d.day}</span><span class="dm">${d.off ? 'cerrado' : d.month}</span></button>`).join('')}</div>
@@ -210,13 +212,13 @@
         <div class="csec-h"><h3>Próximo horario libre</h3></div>
         ${team.map((b) => `<button class="brow" type="button" data-start="${b.id}">${ph(b, 'sm')}
           <span class="t"><b>${esc(b.name)}</b><small>${b.next ? esc(b.next.label) : 'Sin horarios por ahora'}</small></span>${icon('chevron-right', 16)}</button>`).join('')}
-      </section>
+      </section>` : ''}
       <div class="cbar"><button class="btn btn-primary btn-xl btn-block" type="button" data-go="book">Agendar cita</button></div>`;
     // Primero hoy si aún está abierto; si no, el siguiente día que abra
     const days = hoursDays();
     const today = dayHours(new Date().getDay());
     const first = days.find((d, i) => !d.off && (i > 0 || (today && nowMin() < toMin(today.end)))) || days.find((d) => !d.off);
-    if (first) showHoursDay(first.date);
+    if (first && team.length) showHoursDay(first.date);
   }
   /** Los próximos 7 días para ver la agenda desde Horarios. */
   function hoursDays() {
@@ -241,13 +243,13 @@
 
   // ---------- Agendar ----------
   function newBooking(barberId) {
-    const b = barberId ? B.barbers.find((x) => x.id === barberId) : null;
+    const b = barberId ? B.barbers.find((x) => x.id === barberId) : oneBarber ? B.barbers[0] : null;
     bk = { step: b ? 1 : 0, barber: b, svc: null, date: null, slot: null, period: null, days: {}, slots: {}, name: me.name || '', phone: me.phone || '', notes: '' };
   }
   /** Minutos del servicio: "30 min" con un barbero, "30–35 min" con cualquiera. */
   const durOf = (svc) => {
     if (bk.barber && !bk.barber.any) return `${minsOf(bk.barber, svc)} min`;
-    const v = team.map((b) => minsOf(b, svc));
+    const v = (team.length ? team : B.barbers).map((b) => minsOf(b, svc));
     const lo = Math.min(...v), hi = Math.max(...v);
     return lo === hi ? `${lo} min` : `${lo}–${hi} min`;
   };
@@ -260,7 +262,7 @@
     el.innerHTML = `${topbar(bk.resched ? 'Cambiar horario' : 'Agendar cita', '', bk.resched ? 'chevron-left' : 'x')}
       <div class="wz-body" id="stepBody"></div>
       <div class="wz-foot">
-        <div class="wz-prog" aria-hidden="true" ${bk.resched ? 'hidden' : ''}>${STEPS.map((_, i) => `${i ? '<b><i></i></b>' : ''}<span></span>`).join('')}</div>
+        <div class="wz-prog" aria-hidden="true" ${bk.resched ? 'hidden' : ''}>${STEPS.slice(oneBarber ? 1 : 0).map((_, i) => `${i ? '<b><i></i></b>' : ''}<span></span>`).join('')}</div>
         <div class="wz-btns">
           <button class="btn btn-xl" type="button" data-prev>${bk.resched ? 'Cancelar' : icon('chevron-left') + ' Regresar'}</button>
           <button class="btn btn-primary btn-xl" type="button" data-next>Siguiente</button>
@@ -291,9 +293,11 @@
       nb.innerHTML = `${icon('check')} Guardar horario`;
       return;
     }
-    $('[data-sub]').textContent = `Paso ${bk.step + 1} de 4 · ${STEPS[bk.step]}`;
-    $$('.wz-prog span').forEach((s, i) => { s.className = i < bk.step ? 'dn' : i === bk.step ? 'on' : ''; });
-    $$('.wz-prog b').forEach((b, i) => b.classList.toggle('dn', i < bk.step));
+    const off = oneBarber ? 1 : 0; // sin el paso de barbero hay 3 pasos
+    const n = bk.step - off;
+    $('[data-sub]').textContent = `Paso ${n + 1} de ${STEPS.length - off} · ${STEPS[bk.step]}`;
+    $$('.wz-prog span').forEach((s, i) => { s.className = i < n ? 'dn' : i === n ? 'on' : ''; });
+    $$('.wz-prog b').forEach((b, i) => b.classList.toggle('dn', i < n));
     const next = $('[data-next]');
     next.disabled = !okStep();
     next.innerHTML = bk.step === 3 ? `${icon('check')} Agendar cita` : `Siguiente ${icon('chevron-right')}`;
@@ -328,7 +332,7 @@
     return `<h2>${bk.resched ? 'Elige tu nuevo horario' : 'Elige fecha y hora'}</h2><p class="lead">${bk.resched ? `Mismo barbero y servicio. Tu cita actual es el ${esc(bk.replaceLabel)}.` : `Con al menos ${leadText()} de anticipación.`}</p>
       <button class="first" type="button" data-first>${icon('clock', 18)}<span class="t"><b>Primer horario disponible</b><small data-first-l>Buscando…</small></span>${icon('chevron-right', 16)}</button>
       <div class="cdays" data-days>${'<span class="cday skel"></span>'.repeat(7)}</div>
-      <div class="tm-head"><b data-dtitle>&nbsp;</b><button class="mini-link" type="button" data-dayview>${icon('timeline', 14)} Agenda del día</button></div>
+      <div class="tm-head"><b data-dtitle>&nbsp;</b>${team.length ? `<button class="mini-link" type="button" data-dayview>${icon('timeline', 14)} Agenda del día</button>` : ''}</div>
       <div class="seg tm-seg" data-periods>${PERIODS.map(([n]) => `<button type="button" data-period="${n}" disabled>${n}</button>`).join('')}</div>
       <div data-slots><div class="slots">${'<div class="skel"></div>'.repeat(8)}</div></div>`;
   }
@@ -394,7 +398,7 @@
     const [hint, cls] = phoneHint(digits(bk.phone).length);
     return `<h2>Tus datos</h2><p class="lead">${bk.replace ? `Tu cita del ${esc(bk.replaceLabel)} se cambiará por esta.` : 'Te escribimos por WhatsApp para confirmar tu cita.'}</p>
       <dl class="sum compact">
-        <div><dt>Barbero</dt><dd>${esc(bk.barber.any ? 'El primero libre' : bk.barber.name)}</dd><button class="mini-link" type="button" data-edit="0">Cambiar</button></div>
+        ${oneBarber && bk.barber.any ? '' : `<div><dt>Barbero</dt><dd>${esc(bk.barber.any ? 'El primero libre' : bk.barber.name)}</dd>${oneBarber ? '' : '<button class="mini-link" type="button" data-edit="0">Cambiar</button>'}</div>`}
         <div><dt>Servicio</dt><dd>${esc(svcLabel(bk.svc))} · ${durOf(bk.svc)}</dd><button class="mini-link" type="button" data-edit="1">Cambiar</button></div>
         <div><dt>Fecha</dt><dd class="nowrap">${esc(d ? dayWord(d) : bk.date)} · ${esc(dur ? s12(bk.slot.min) : bk.slot.label)}${esc(end)}</dd><button class="mini-link" type="button" data-edit="2">Cambiar</button></div>
       </dl>
@@ -695,7 +699,7 @@
     }
     if (cur !== 'book') return;
 
-    if (t.closest('[data-prev]')) { if (bk.resched) goBack(); else if (bk.step === 0) go('home', { back: true }); else goStep(bk.step - 1); return; }
+    if (t.closest('[data-prev]')) { if (bk.resched) goBack(); else if (bk.step === (oneBarber ? 1 : 0)) go('home', { back: true }); else goStep(bk.step - 1); return; }
     if (t.closest('[data-next]')) { if (!okStep()) return; if (bk.step === 3 || bk.resched) submit(); else goStep(bk.step + 1); return; }
     const ed = t.closest('[data-edit]');
     if (ed) return goStep(+ed.dataset.edit);
