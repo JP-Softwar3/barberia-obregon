@@ -6,11 +6,19 @@
   <meta name="theme-color" content="#ffffff">
   <title>Agenda · Barbería Obregón</title>
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+  <!-- App instalable (Android e iPhone) -->
+  <link rel="manifest" href="admin.webmanifest">
+  <meta name="sw" content="sw.js">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Agenda">
+  <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png?v=1796265911">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&display=swap">
-  <link rel="stylesheet" href="assets/css/app.css?v=1796181397">
-  <script src="assets/js/demo-api.js?v=1796181595"></script>
+  <link rel="stylesheet" href="assets/css/app.css?v=1796278060">
+  <script src="assets/js/demo-api.js?v=1796277980"></script>
 </head>
 <body data-base=".">
 <main class="app">
@@ -54,10 +62,12 @@
         </div>
       </nav>
     </div>
+    <div class="only-chip" id="onlyChip" hidden></div>
     <div class="card ag-board">
       <div class="ag-scroll" id="listScroll"><div class="alist" id="alist"></div></div>
       <div class="ag-scroll" id="tlScroll" hidden><div id="timeline"></div></div>
     </div>
+    <p class="ag-hint" id="lineHint" hidden>Toca una cita para ver sus detalles. Puedes arrastrarla para cambiar la hora o hacerlo desde los detalles de la cita.</p>
   </section>
 
   <!-- Barberos -->
@@ -101,8 +111,8 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script>window.AGENDA_BOOT = DEMO.agendaBoot();</script>
-<script src="assets/js/common.js?v=1796180892"></script>
+<script src="assets/js/common.js?v=1796277810"></script>
 <script src="assets/vendor/qrcode.js?v=1794876910"></script>
-<script src="assets/js/agenda.js?v=1796181385"></script>
+<script src="assets/js/agenda.js?v=1796277951"></script>
 </body>
 </html>

@@ -16,7 +16,10 @@
   const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const SECTIONS = ['home', 'barbers', 'agenda', 'share', 'settings', 'appt'];
-  const SVC = { corte: 'Corte', barba: 'Barba', ambos: 'Corte + barba' };
+  // Una cita puede llevar varios servicios: "corte,barba,cejas"
+  const SVC = { corte: 'Corte', barba: 'Barba', cejas: 'Cejas' };
+  const svcArr = (s) => (s === 'ambos' ? ['corte', 'barba'] : String(s || '').split(',').filter((k) => SVC[k]));
+  const svcLabel = (s) => { const n = svcArr(s).map((k) => SVC[k].toLowerCase()); const last = n.pop() || ''; const t = n.length ? `${n.join(', ')} y ${last}` : last; return t.charAt(0).toUpperCase() + t.slice(1); };
   const EASE = 'cubic-bezier(.4, 0, .2, 1)';
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const hrs = (m) => { const h = Math.round((m / 60) * 10) / 10; return (Number.isInteger(h) ? h : h.toFixed(1)) + 'h'; };
@@ -47,6 +50,8 @@
     prevIds: null,
     lastTickMin: -1,
     alerted: new Set(JSON.parse(sessionStorage.getItem('agenda.alerted') || '[]')),
+    only: null,
+    animBoard: true, // la lista y la línea sólo se animan cuando cambia lo que se ve
   };
   const ppm = () => ZOOM[state.zoom];
   const barberById = (id) => state.data?.barbers.find((b) => b.id === id) || state.data?.rows.find((b) => b.id === id);
@@ -54,6 +59,9 @@
   const findAppt = (id) => state.data?.appointments.find((a) => a.id === id) || inboxAppt(id);
   const inboxAppt = (id) => { const ib = state.data?.inbox; return ib && [...ib.unassigned, ...ib.unconfirmed, ...ib.next].find((a) => a.id === id); };
   const PENDING = { id: 0, name: 'Por asignar', initials: '', photo: null, color: '#a1a1aa' };
+  const isConfirmed = (a) => a.kind === 'cita' && a.status !== 'cancelada' && (a.confirmed || a.status === 'completada');
+  /** "Sólo confirmadas" (desde la tarjeta del Inicio) */
+  const passOnly = (a) => state.only !== 'confirmed' || isConfirmed(a);
 
   $('#prevWeek').innerHTML = icon('chevron-left');
   $('#nextWeek').innerHTML = icon('chevron-right');
@@ -83,8 +91,10 @@
   }
   function notifyNew(d) {
     if (state.lastId !== null) {
-      d.recent.filter((r) => r.id > state.lastId).reverse()
-        .forEach((r) => toast(`Nueva reserva: ${r.name} con ${r.barber} · ${r.when}`, 'accent', 8000));
+      d.recent.filter((r) => r.id > state.lastId).reverse().forEach((r) => {
+        toast(`Nueva reserva: ${r.name} con ${r.barber} · ${r.when}`, 'accent', 8000);
+        if (document.hidden) UI.notify('Nueva reserva', `${r.name} con ${r.barber} · ${r.when}`, 'new-' + r.id);
+      });
     }
     state.lastId = Math.max(state.lastId ?? 0, d.last_id);
   }
@@ -100,6 +110,9 @@
   const minsLeft = (a) => Math.floor(a.mins_left - elapsedMin());
   const todayStr = () => state.data?.now.date || BOOT.today;
   function mondayOf(s) { const d = UI.parseDate(s); return addDays(s, -((d.getDay() + 6) % 7)); }
+
+  // Al actualizarse solas (cada minuto o cada 30 s) no se vuelven a animar: así no "rebotan"
+  const takeAnim = () => { const on = state.animBoard && !reduceMotion; state.animBoard = false; return on ? 'enter' : ''; };
 
   function render() {
     if (!state.data) return;
@@ -147,44 +160,35 @@
     $('#homeDate').textContent = UI.cap(longDate(n.date));
     const alertMin = +state.settings.confirm_alert || 0;
 
-    // 1. Por asignar: con atajos a los barberos libres a esa hora
+    // 1. Por asignar: sólo hora, cliente y duración; al tocarla se elige barbero
+    const tmBox = (a) => `<span class="tm"><b>${s12(a.start_min)} <i>${ampm(a.start_min)}</i></b><small>${esc(a.day_label)}</small></span>`;
     const ua = $('#boxUnassigned');
     ua.hidden = !ib.unassigned.length;
     ua.innerHTML = `<h3>Por asignar <span class="count">${ib.unassigned.length}</span></h3>
-      <div class="sub">Eligieron "cualquier barbero". Toca quién lo atiende.</div>
+      <div class="sub">Eligieron "cualquier barbero". Tócala para asignarle barbero.</div>
       <ul class="ibx">${ib.unassigned.map((a) => `<li class="ibx-item">
-        <div class="ibx-top" data-open="${a.id}">
-          <span class="tm"><b>${s12(a.start_min)}</b><small>${esc(a.day_label)}</small></span>
-          <span class="t"><b>${esc(a.name)}</b><small>${icon('clock', 13)}${a.duration} min · ${ampm(a.start_min)}</small></span>${icon('chevron-right', 16)}
-        </div>
-        ${a.free.length ? `<div class="ibx-label">Libres a esa hora</div><div class="pick-row">${a.free.map((b, i) => `
-          <button class="pick-barber ${i === 0 ? 'best' : ''}" type="button" data-assign="${a.id}" data-barber="${b.id}">${avatar(b, 'xs')}${esc(first(b.name))}<small>${b.count} ${b.count === 1 ? 'cliente' : 'clientes'}</small></button>`).join('')}</div>`
-          : '<div class="ibx-label">Nadie está libre a esa hora · tócala para cambiar la hora</div>'}
-      </li>`).join('')}</ul>`;
+        <div class="ibx-top" data-open="${a.id}">${tmBox(a)}
+          <span class="t"><b>${esc(a.name)}</b><small>Duración · ${a.duration} min</small></span>${icon('chevron-right', 16)}
+        </div></li>`).join('')}</ul>`;
 
-    // 2. Por confirmar: WhatsApp con el mensaje y luego "Confirmar"
+    // 2. Por confirmar: WhatsApp con el mensaje y luego "Confirmar asistencia"
     const uc = $('#boxUnconfirmed');
     uc.hidden = !ib.unconfirmed.length;
-    const canNotify = 'Notification' in window && Notification.permission === 'default';
     uc.innerHTML = `<h3>Por confirmar <span class="count">${ib.unconfirmed.length}</span></h3>
-      <div class="sub">Reservas en línea. ${alertMin ? `Te aviso ${alertMin} min antes.` : 'Avisos desactivados en Ajustes.'}
-        ${canNotify && alertMin ? '<button class="mini-link" type="button" data-notify>Activar avisos</button>' : ''}</div>
+      <div class="sub">Reservas en línea.</div>
       <ul class="ibx">${ib.unconfirmed.map((a) => {
         const left = minsLeft(a);
         const urgent = alertMin && left <= alertMin && left > -15;
-        const leftTxt = left < 60 ? `Faltan ${Math.max(left, 0)} min` : left < 1440 ? `En ${Math.floor(left / 60)} h` : a.day_label;
         return `<li class="ibx-item ${urgent ? 'urgent' : ''}">
-          <div class="ibx-top" data-open="${a.id}">
-            <span class="tm"><b>${s12(a.start_min)}</b><small>${esc(a.day_label)}</small></span>
-            <span class="t"><b>${esc(a.name)}</b><small>${a.service ? SVC[a.service] + ' · ' : ''}${a.barber_id ? esc(a.barber_name || '') : 'Por asignar'}
-              <span class="tag ${urgent ? 'warn' : ''}">${leftTxt}</span>${a.confirm_sent ? '<span class="tag ok">Mensaje enviado</span>' : ''}</small></span>
+          <div class="ibx-top" data-open="${a.id}">${tmBox(a)}
+            <span class="t"><b>${esc(a.name)}</b><small>${a.service ? svcLabel(a.service) + ' · ' : ''}${a.barber_id ? esc(a.barber_name || '') : 'Por asignar'}</small>
+              ${a.confirm_sent ? `<span class="tag ok">${icon('check', 12)} Mensaje enviado</span>` : ''}</span>
           </div>
           <div class="ibx-actions">
-            ${a.phone ? `<a class="btn ${a.confirm_sent ? '' : 'btn-primary'}" href="${esc(confirmLink(a))}" target="_blank" rel="noopener" data-sent="${a.id}">${icon('message')} ${a.confirm_sent ? 'Reenviar' : 'Enviar WhatsApp'}</a>` : ''}
-            <button class="btn ${a.confirm_sent || !a.phone ? 'btn-primary' : ''}" type="button" data-confirm="${a.id}">${icon('check')} Confirmar</button>
+            ${a.phone ? UI.waBtn(confirmLink(a), a.confirm_sent ? 'Reenviar WhatsApp' : 'Enviar WhatsApp', `data-sent="${a.id}"`) : ''}
+            <button class="btn" type="button" data-confirm="${a.id}">${icon('check')} Confirmar asistencia</button>
           </div></li>`;
       }).join('')}</ul>`;
-
     // 3. Quién sigue (hoy, después de la próxima)
     const after = ib.next.slice(1);
     $('#boxNext').hidden = !after.length;
@@ -194,7 +198,7 @@
         const live = minsLeft(a) <= 0;
         return `<li><button class="nx-row ${live ? 'live' : ''}" type="button" data-open="${a.id}">
           <span class="tm"><b>${s12(a.start_min)}</b><span>${ampm(a.start_min)}</span></span>
-          <span class="t"><b>${esc(a.name)}</b><small>${a.barber_id ? avatar(b, 'xs') : icon('shuffle', 13)}${esc(b.name)}${a.service ? ' · ' + SVC[a.service] : ''}</small></span>
+          <span class="t"><b>${esc(a.name)}</b><small>${a.barber_id ? avatar(b, 'xs') : icon('shuffle', 13)}${esc(b.name)}${a.service ? ' · ' + svcLabel(a.service) : ''}</small></span>
           ${icon('chevron-right', 16)}</button></li>`;
       }).join('')}</ul>` : ''}`;
 
@@ -203,7 +207,7 @@
     const inTxt = (m) => (m <= 0 ? 'en curso' : m >= 60 ? `en ${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}` : `en ${m} min`);
     $('#nextCard').innerHTML = nx
       ? `<button class="next-card" type="button" data-open="${nx.id}"><small>Próxima cita · ${inTxt(minsLeft(nx))}</small>
-          <span class="big-t">${label12(nx.start_min)}</span><b>${esc(nx.name)}${nx.service ? ' · ' + SVC[nx.service] : ''}</b>
+          <span class="big-t">${label12(nx.start_min)}</span><b>${esc(nx.name)}${nx.service ? ' · ' + svcLabel(nx.service) : ''}</b>
           <small>${nx.barber_id ? 'con ' + esc(nx.barber_name || '') : 'Por asignar'}</small></button>`
       : `<div class="next-card"><small>Próxima cita</small><span class="big-t sm">Sin más citas hoy</span>
           <button class="mini-link light" type="button" data-goshare>Comparte tu enlace para recibir reservas</button></div>`;
@@ -212,11 +216,12 @@
     const citas = d.appointments.filter((a) => a.kind === 'cita');
     const booked = citas.reduce((s, a) => s + a.duration, 0);
     const dayWord = isToday ? 'hoy' : 'ese día';
-    $('#stats').innerHTML = `
-      <div class="stat"><b>${citas.length}</b><small>Citas ${dayWord}</small></div>
-      <div class="stat"><b>${ib.unconfirmed.length}</b><small>Por confirmar</small></div>
-      <div class="stat"><b>${citas.filter((a) => a.confirmed || a.status === 'completada').length}</b><small>Confirmadas ${dayWord}</small></div>
-      <div class="stat"><b>${hrs(booked)}</b><small>Ocupadas ${dayWord}</small></div>`;
+    // Cada número lleva a su apartado
+    const stat = (k, v, label) => `<button class="stat" type="button" data-stat="${k}"><b>${v}</b><small>${label}</small>${icon('chevron-right', 15)}</button>`;
+    $('#stats').innerHTML = stat('all', citas.length, `Citas ${dayWord}`)
+      + stat('unconfirmed', ib.unconfirmed.length, 'Por confirmar')
+      + stat('confirmed', citas.filter(isConfirmed).length, `Confirmadas ${dayWord}`)
+      + stat('line', hrs(booked), `Ocupadas ${dayWord}`);
 
     const rows = d.rows.filter((r) => r.window && !r.hidden && r.id !== 0).map((r) => {
       let a = r.window[1] - r.window[0];
@@ -225,7 +230,7 @@
       const used = mine.reduce((s, x) => s + x.duration, 0);
       return { r, count: mine.length, pct: a ? Math.min(100, Math.round((used / a) * 100)) : 0 };
     });
-    $('#perBarber').innerHTML = `<h3>${isToday ? 'Hoy' : UI.cap(longDate(d.date))} por barbero</h3><div class="sub">Qué tan lleno va cada uno</div>
+    $('#perBarber').innerHTML = `<h3>Citas por barbero</h3>${isToday ? '' : `<div class="sub">${esc(UI.cap(longDate(d.date)))}</div>`}
       ${rows.length ? `<ul class="room">${rows.map(({ r, count, pct }) => `<li data-who="${r.id}">${avatar(r)}<div class="t">
         <div class="tr"><b>${esc(r.name)}</b><small>${count} ${count === 1 ? 'cita' : 'citas'} · ${pct}%</small></div>
         <span class="bar"><b style="width:${pct}%"></b></span></div></li>`).join('')}</ul>` : '<p class="nx-empty">Nadie trabaja este día.</p>'}`;
@@ -256,7 +261,8 @@
     if (sent) { markSent(inboxAppt(+sent.dataset.sent)); return; }
     const conf = e.target.closest('[data-confirm]');
     if (conf) { conf.disabled = true; confirmAppt(inboxAppt(+conf.dataset.confirm)); return; }
-    if (e.target.closest('[data-notify]')) { await Notification.requestPermission(); renderHome(); return; }
+    const stb = e.target.closest('[data-stat]');
+    if (stb) return openStat(stb.dataset.stat);
     if (e.target.closest('[data-goshare]')) return showSection('share');
     const who = e.target.closest('[data-who]');
     if (who) {
@@ -268,6 +274,32 @@
     const op = e.target.closest('[data-open]');
     if (op) openAppt(inboxAppt(+op.dataset.open));
   });
+
+  /** Tarjetas de números del Inicio → su apartado. */
+  function openStat(k) {
+    if (k === 'unconfirmed') {
+      const box = $('#boxUnconfirmed');
+      if (box.hidden) { toast('No hay citas por confirmar.', 'info'); return; }
+      flashBox(box);
+      return;
+    }
+    state.only = k === 'confirmed' ? 'confirmed' : null;
+    if (k === 'line' || k === 'all' || k === 'confirmed') setView(k === 'line' ? 'line' : 'list');
+    renderOnly();
+    showSection('agenda');
+  }
+  function flashBox(box) {
+    if (box.hidden) return;
+    box.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    box.classList.remove('flash');
+    void box.offsetWidth;
+    box.classList.add('flash');
+  }
+  function setView(v) {
+    state.view = v;
+    localStorage.setItem('agenda.view', v);
+    renderViews();
+  }
 
   /** Aviso cuando falta poco para una cita sin confirmar (lo eliges en Ajustes). */
   function checkAlerts() {
@@ -281,9 +313,7 @@
       const msg = `${first(a.name)} no ha confirmado · ${label12(a.start_min)} (faltan ${Math.max(left, 0)} min)`;
       toast(msg, 'accent', 12000, a.phone ? { label: 'WhatsApp', run: () => { window.open(confirmLink(a), '_blank'); markSent(a); } } : null);
       navigator.vibrate?.([120, 80, 120]);
-      if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-        try { new Notification('Cita por confirmar', { body: msg, icon: UI.BASE + '/assets/img/logo.svg' }); } catch { /* algunos navegadores no lo permiten */ }
-      }
+      if (document.hidden) UI.notify('Cita por confirmar', msg, 'conf-' + a.id);
     }
   }
 
@@ -321,6 +351,7 @@
   }
   $('#whoSel').addEventListener('change', (e) => {
     state.filter = e.target.value === 'all' ? 'all' : +e.target.value;
+    state.animBoard = true;
     localStorage.setItem('agenda.filter', String(state.filter));
     renderBoard();
     tick(true);
@@ -331,13 +362,27 @@
     $$('#views [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === state.view));
     $('#listScroll').hidden = state.view !== 'list';
     $('#tlScroll').hidden = state.view !== 'line';
+    $('#lineHint').hidden = state.view !== 'line';
   }
   function renderBoard() { if (state.view === 'line') renderTimeline(); else renderList(); }
   function visibleRows() {
     const rows = state.data.rows;
     return state.filter === 'all' ? rows : rows.filter((r) => r.id === state.filter || r.id === 0);
   }
-  const visibleAppts = () => state.data.appointments.filter((a) => state.filter === 'all' || a.barber_id === state.filter || a.barber_id === 0);
+  const visibleAppts = () => state.data.appointments.filter((a) => (state.filter === 'all' || a.barber_id === state.filter || a.barber_id === 0) && passOnly(a));
+  function renderOnly() {
+    const c = $('#onlyChip');
+    c.hidden = !state.only;
+    c.innerHTML = state.only ? `${icon('check', 14)} Sólo confirmadas <button class="icon-btn sm" type="button" data-only-x aria-label="Ver todas">${icon('x', 14)}</button>` : '';
+  }
+  $('#onlyChip').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-only-x]')) return;
+    state.only = null;
+    state.animBoard = true;
+    renderOnly();
+    renderBoard();
+    tick(true);
+  });
   function emptyBarbers() {
     return `<div class="empty">${icon('users', 30)}<h3>Agrega a tus barberos</h3>
       <p>Cada barbero tiene su propio espacio en la agenda, con su foto y su horario.</p>
@@ -378,11 +423,13 @@
     if (!d.rows.length) { box.innerHTML = emptyBarbers(); return; }
     const n = nowInfo();
     const single = state.filter !== 'all' ? rowById(state.filter) || barberById(state.filter) : null;
-    const items = visibleAppts().map((a) => ({ t: a.start_min, a }));
+    // En la lista no van las citas por asignar (confunden al barbero): hay un botón que lleva a ellas
+    const items = visibleAppts().filter((a) => a.barber_id !== 0).map((a) => ({ t: a.start_min, a }));
+    const anim = takeAnim();
     if (single) freeGaps(single).forEach(([s, e]) => items.push({ t: s, gap: [s, e], b: single }));
     items.sort((x, y) => x.t - y.t || (x.gap ? 1 : -1));
     if (!items.length) {
-      box.innerHTML = `<div class="empty enter">${icon('calendar', 30)}<h3>Sin citas este día</h3>
+      box.innerHTML = `<div class="empty ${anim}">${icon('calendar', 30)}<h3>${state.only ? 'Sin citas confirmadas este día' : 'Sin citas este día'}</h3>
         <p>${single ? `${esc(single.name)} ${single.window ? 'no tiene citas todavía' : 'descansa este día'}.` : 'Toca + para agendar.'}</p></div>`;
       return;
     }
@@ -404,7 +451,7 @@
       const live = isToday && a.status === 'confirmada' && a.kind === 'cita' && a.barber_id !== 0 && n.min >= a.start_min && n.min < a.end_min;
       const cls = ['al-card', 'k-' + a.kind, 's-' + a.status, a.barber_id === 0 ? 'is-pending' : '', live ? 'is-live' : ''].join(' ');
       const title = a.kind === 'bloqueo' ? a.notes || 'Horario bloqueado' : a.name;
-      const sub = `${a.kind === 'cita' && a.service ? SVC[a.service] + ' · ' : ''}${s12(a.start_min)}–${s12(a.end_min)} · ${a.duration} min${a.kind === 'cita' && a.notes ? ' · ' + a.notes : ''}`;
+      const sub = `${a.kind === 'cita' && a.service ? svcLabel(a.service) + ' · ' : ''}${s12(a.start_min)}–${s12(a.end_min)} · ${a.duration} min${a.kind === 'cita' && a.notes ? ' · ' + a.notes : ''}`;
       const badge = a.barber_id === 0 ? '<span class="badge line">Por asignar</span>'
         : a.status === 'no_asistio' ? '<span class="badge danger">No vino</span>'
         : live ? '<span class="badge" style="background:rgba(255,255,255,.14);color:#fff">En curso</span>'
@@ -417,7 +464,7 @@
           <span class="end">${badge}</span></button></div>`;
     }
     if (!nowPlaced) html += nowRow();
-    box.innerHTML = `<div class="enter">${html}</div>`;
+    box.innerHTML = `<div class="${anim}">${html}</div>`;
   }
   $('#alist').addEventListener('click', (e) => {
     if (e.target.closest('[data-act="add-barber"]')) return openBarbers({ create: true });
@@ -436,6 +483,17 @@
     const [rs, re] = d.range;
     let head = '';
     for (let m = rs + 60; m < re; m += 60) head += `<span class="tl-hour" style="left:${(m - rs) * p}px">${hourLabel(m / 60)}</span>`;
+    // Hora exacta arriba, en su línea, de las citas que no empiezan en punto (12:15, 4:30…)
+    let lastX = -999;
+    const starts = new Set();
+    visibleRows().forEach((r) => d.appointments.forEach((a) => { if (a.barber_id === r.id && passOnly(a) && a.start_min % 60) starts.add(a.start_min); }));
+    [...starts].sort((x, y) => x - y).forEach((m) => {
+      const xx = (m - rs) * p;
+      const nearHour = Math.min(m % 60, 60 - (m % 60)) * p < 40;
+      if (xx - lastX < 40 || nearHour) return;
+      head += `<span class="tl-tick" style="left:${xx}px">${s12(m)}</span>`;
+      lastX = xx;
+    });
     const off = (s, e, label) => {
       s = Math.max(s, rs); e = Math.min(e, re);
       if (e <= s) return '';
@@ -443,7 +501,7 @@
     };
     let rows = '';
     for (const b of visibleRows()) {
-      const list = d.appointments.filter((a) => a.barber_id === b.id);
+      const list = d.appointments.filter((a) => a.barber_id === b.id && passOnly(a));
       const pending = b.id === 0;
       const mins = list.filter((a) => a.kind === 'cita').reduce((s, a) => s + a.duration, 0);
       const meta = pending ? `${list.length} sin barbero` : (b.window ? `${hrs(mins)} agendadas` : 'Descansa hoy');
@@ -460,7 +518,7 @@
       lane += list.map(apptHtml).join('');
       rows += `<div class="tl-lane ${pending ? 'is-pending' : ''}" data-barber="${b.id}">${lane}</div>`;
     }
-    el.innerHTML = `<div class="tl enter" style="--ppm:${p};--lane-w:${(re - rs) * p}px">
+    el.innerHTML = `<div class="tl ${takeAnim()}" style="--ppm:${p};--lane-w:${(re - rs) * p}px">
       <div class="tl-corner">Quién</div><div class="tl-head">${head}<span class="tl-now-pill" hidden></span></div>
       ${rows}<div class="tl-now" hidden></div></div>`;
   }
@@ -566,14 +624,27 @@
     ghost.innerHTML = (bad ? icon('ban', 13) : icon('plus', 13)) + label12(m);
   });
   tlEl.addEventListener('pointerleave', hideGhost);
+  // Arrastrar: con el mouse directo; en el celular hay que mantener presionada la cita (si no, el dedo desplaza la agenda)
+  let pressTimer = null;
   tlEl.addEventListener('pointerdown', (e) => {
     const el = e.target.closest('.appt');
-    if (!el || e.button !== 0 || e.pointerType !== 'mouse') return;
+    if (!el || e.button !== 0) return;
     const a = findAppt(+el.dataset.id);
     if (!a) return;
-    state.drag = { el, a, x0: e.clientX, y0: e.clientY, sl0: $('#tlScroll').scrollLeft, moved: false, min: a.start_min, barber: a.barber_id, ty: 0, tip: null };
+    const start = () => { state.drag = { el, a, x0: e.clientX, y0: e.clientY, sl0: $('#tlScroll').scrollLeft, moved: false, min: a.start_min, barber: a.barber_id, ty: 0, tip: null }; };
+    if (e.pointerType === 'mouse') { start(); return; }
+    const x0 = e.clientX, y0 = e.clientY;
+    const stop = () => { clearTimeout(pressTimer); tlEl.removeEventListener('pointermove', mv); tlEl.removeEventListener('pointerup', stop); tlEl.removeEventListener('pointercancel', stop); };
+    const mv = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) stop(); };
+    tlEl.addEventListener('pointermove', mv);
+    tlEl.addEventListener('pointerup', stop);
+    tlEl.addEventListener('pointercancel', stop);
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => { stop(); start(); el.classList.add('lifted'); navigator.vibrate?.(25); }, 380);
   });
-  window.addEventListener('pointermove', (e) => {
+  // Mientras se arrastra con el dedo, la agenda no se desplaza
+  tlEl.addEventListener('touchmove', (e) => { if (state.drag) e.preventDefault(); }, { passive: false });
+  tlEl.addEventListener('contextmenu', (e) => { if (e.target.closest('.appt')) e.preventDefault(); });  window.addEventListener('pointermove', (e) => {
     const g = state.drag;
     if (!g) return;
     const sc = $('#tlScroll');
@@ -608,25 +679,32 @@
     const g = state.drag;
     if (!g) return;
     state.drag = null;
+    g.el.classList.remove('lifted');
     if (!g.moved) return;
     state.dragEndAt = performance.now();
     g.tip?.remove();
     document.body.style.cursor = '';
     const a = g.a;
-    if (cancelled || (g.min === a.start_min && g.barber === a.barber_id)) { g.el.classList.remove('dragging'); g.el.style.transform = ''; return; }
+    const reset = () => { g.el.classList.remove('dragging'); g.el.style.transform = ''; };
+    // Si la soltó donde mismo no pasa nada
+    if (cancelled || (g.min === a.start_min && g.barber === a.barber_id)) return reset();
+    const timeChanged = g.min !== a.start_min;
+    const toName = g.barber === 0 ? 'Por asignar' : barberById(g.barber)?.name || '';
+    const what = a.kind === 'bloqueo' ? 'El horario bloqueado' : `La cita de ${a.name}`;
+    const parts = [];
+    if (timeChanged) parts.push(`cambiará de ${label12(a.start_min)} a ${label12(g.min)}`);
+    if (g.barber !== a.barber_id) parts.push(`pasará a ${toName}`);
+    const ok = await confirmDialog(`${what} ${parts.join(' y ')}.`, { title: timeChanged ? '¿Cambiar la hora de la cita?' : '¿Cambiar de barbero?', ok: 'Sí, cambiar' });
+    state.dragEndAt = performance.now();
+    if (!ok) return reset();
     const old = { start_min: a.start_min, end_min: a.end_min, barber_id: a.barber_id };
     Object.assign(a, { start_min: g.min, end_min: g.min + a.duration, barber_id: g.barber });
     renderTimeline();
     tick(true);
     try {
       await api('/api/admin/appointments', { body: payloadOf(a) });
-      toast(`${a.kind === 'bloqueo' ? 'Bloqueo' : first(a.name)} → ${label12(a.start_min)}`, 'ok', 6000, {
-        label: 'Deshacer',
-        run: async () => {
-          try { await api('/api/admin/appointments', { body: payloadOf({ ...a, ...old }) }); } catch (err) { toast(err.message, 'error', 5000); }
-          load({ silent: true });
-        },
-      });
+      if (timeChanged && a.kind === 'cita') askNotify(a, state.data.date, a.start_min, a.barber_id);
+      else toast('Cambio guardado');
     } catch (err) {
       Object.assign(a, old);
       renderTimeline();
@@ -634,8 +712,7 @@
       toast(err.message, 'error', 5000);
     }
     load({ silent: true });
-  };
-  window.addEventListener('pointerup', () => endDrag(false));
+  };  window.addEventListener('pointerup', () => endDrag(false));
   window.addEventListener('pointercancel', () => endDrag(true));
 
   const payloadOf = (a, date = state.data.date) => ({
@@ -645,9 +722,8 @@
   /** Minutos del servicio con ese barbero (0 = por asignar: tiempos generales). */
   function durFor(barberId, svc = 'corte') {
     const b = barberId ? barberById(barberId) : null;
-    if (b?.durations) return b.durations[svc];
-    const corte = +state.settings.default_duration || 30, barba = +state.settings.barba_duration || 20;
-    return svc === 'barba' ? barba : svc === 'ambos' ? corte + barba : corte;
+    const unit = b?.durations || { corte: +state.settings.default_duration || 30, barba: +state.settings.barba_duration || 20, cejas: +state.settings.cejas_duration || 5 };
+    return svcArr(svc).reduce((t, k) => t + (unit[k] || 0), 0);
   }
   const phoneFmt = (p) => { p = String(p || '').replace(/\D/g, ''); return p.length === 10 ? `${p.slice(0, 3)} ${p.slice(3, 6)} ${p.slice(6)}` : p; };
 
@@ -691,12 +767,12 @@
       kind: 'cita', barber_id: presetBarber === 0 || barbers.some((b) => b.id === presetBarber) ? presetBarber : barbers[0].id,
       start_min: preset.start_min ?? defaultStart(), name: '', phone: '', notes: '', status: 'confirmada', date: d.date,
     };
-    let svc = v.service || 'corte';
+    let svc = svcArr(v.service).join(',') || 'corte';
     if (v.duration == null) v.duration = durFor(v.barber_id, svc) || d.default_duration;
     const date = v.date || d.date;
     const b = v.barber_id === 0 ? PENDING : barberById(v.barber_id) || barbers[0];
-    // Cita existente con barbero: primero se ve el resumen; "Editar" abre el formulario
-    const readMode = !!a && a.kind === 'cita' && a.barber_id !== 0;
+    // Cita existente: primero el resumen; abajo sólo se cambia fecha u hora (los datos del cliente no se repiten)
+    const readMode = !!a && a.kind === 'cita';
 
     $('#apptHead').innerHTML = `<button class="icon-btn line" type="button" data-back aria-label="Volver">${icon('arrow-left')}</button>
       <h1>${isNew ? 'Nueva cita' : v.kind === 'bloqueo' ? 'Horario bloqueado' : esc(v.name)}</h1>`;
@@ -705,75 +781,82 @@
     if (a) {
       const badge = a.barber_id === 0 ? '<span class="badge line">Por asignar</span>' : {
         confirmada: a.confirmed ? '<span class="badge accent">Confirmada</span>' : '<span class="tag warn">Sin confirmar</span>',
-        completada: '<span class="badge ok">Completada</span>',
+        completada: '<span class="badge ok">Corte terminado</span>',
         no_asistio: '<span class="badge danger">No asistió</span>',
         cancelada: '<span class="badge">Cancelada</span>',
       }[a.status];
       const av = a.barber_id === 0 ? `<span class="avatar pending nodot"><span class="ph">${icon('shuffle', 15)}</span></span>` : avatar(b);
       top += `<div class="appt-head">${av}<div class="t"><b>${label12(a.start_min)} – ${label12(a.end_min)}</b>
-        <span>${esc(UI.cap(longDate(date)))} · ${esc(b.name)}</span></div>${a.kind === 'cita' ? badge : ''}</div>`;
+        <span>${esc(UI.cap(longDate(date)))} · ${esc(b.name)}</span></div>${a.kind === 'cita' ? badge : ''}</div><!--asignar-->`;
       if (a.kind === 'cita') {
         top += `<dl class="sum appt-sum">
-          <div><dt>Servicio</dt><dd>${a.service ? SVC[a.service] : 'Cita'} · ${a.duration} min</dd></div>
+          <div><dt>Servicio</dt><dd>${a.service ? esc(svcLabel(a.service)) : 'Cita'} · ${a.duration} min</dd></div>
           ${a.phone ? `<div><dt>Teléfono</dt><dd class="tnum">${esc(phoneFmt(a.phone))}</dd></div>` : ''}
           ${a.notes ? `<div><dt>Notas</dt><dd>${esc(a.notes)}</dd></div>` : ''}
           <div><dt>Origen</dt><dd>${a.source === 'cliente' ? 'Reservó en línea' : 'Agendada en el panel'}</dd></div>
         </dl>`;
+        if (a.phone) {
+          top += `<div class="contact">${UI.waBtn(waLink(a.phone, state.settings.whatsapp_cc), 'WhatsApp')}
+            <a class="btn" href="tel:${esc(a.phone)}">${icon('phone')} Llamar</a></div>`;
+        }
       }
       if (a.kind === 'cita' && a.status === 'confirmada' && !a.confirmed) {
         top += `<div class="confirm-box"><b>Esta cita aún no está confirmada</b>
-          <p>${a.phone ? 'Mándale el mensaje y cuando te responda toca "Confirmar".' : 'No dejó teléfono. Confírmala cuando llegue.'}</p>
-          <div class="row">${a.phone ? `<a class="btn ${a.confirm_sent ? '' : 'btn-primary'}" href="${esc(confirmLink({ ...a, date_long: longDate(date), time_label: label12(a.start_min), barber_name: b.id ? b.name : '' }))}" target="_blank" rel="noopener" data-sent>${icon('message')} ${a.confirm_sent ? 'Reenviar WhatsApp' : 'Enviar WhatsApp'}</a>` : ''}
-            <button class="btn ${a.confirm_sent || !a.phone ? 'btn-primary' : ''}" type="button" data-confirm>${icon('check')} Confirmar</button></div></div>`;
+          <p>${a.phone ? 'Mándale el mensaje y cuando te responda toca "Confirmar asistencia".' : 'No dejó teléfono. Confírmala cuando llegue.'}</p>
+          <div class="row">${a.phone ? UI.waBtn(confirmLink({ ...a, date_long: longDate(date), time_label: label12(a.start_min), barber_name: b.id ? b.name : '' }), a.confirm_sent ? 'Reenviar WhatsApp' : 'Enviar WhatsApp', 'data-sent') : ''}
+            <button class="btn" type="button" data-confirm>${icon('check')} Confirmar asistencia</button></div></div>`;
       }
       if (a.barber_id === 0) {
         const counts = {};
         d.appointments.forEach((x) => { if (x.kind === 'cita') counts[x.barber_id] = (counts[x.barber_id] || 0) + 1; });
         const free = date === d.date ? barbers.filter((x) => freeAt(x, a.start_min, x.duration, a.id)).sort((x, y) => (counts[x.id] || 0) - (counts[y.id] || 0)) : (a.free || []);
-        top += `<div class="assign-box"><span class="label">Asignar a (libres a esa hora)</span>
-          ${free.length ? `<div class="pick-row">${free.map((x, i) => `<button type="button" class="pick-barber ${i === 0 ? 'best' : ''}" data-pick="${x.id}">${avatar(x, 'xs')}${esc(first(x.name))}<small>${counts[x.id] ?? x.count ?? 0}</small></button>`).join('')}</div>`
-            : '<p class="muted" style="margin:0;font-size:13px">Nadie está libre a esa hora. Cambia la hora abajo.</p>'}</div>`;
+        // Lista de barberos libres: al tocar uno se le asigna la cita
+        top = top.replace('<!--asignar-->', `<div class="assign-box at-top"><div class="section-t">Asignar · Barberos libres en ese horario</div>
+          ${free.length ? `<ul class="assign-list">${free.map((x, i) => { const n = (date === d.date ? counts[x.id] : x.count) ?? 0; return `<li><button type="button" data-pick="${x.id}">${avatar(x)}
+            <span class="t"><b>${esc(x.name)}</b><small>${n} ${n === 1 ? 'cita' : 'citas'} ese día</small></span><span class="go">Asignar</span></button></li>`; }).join('')}</ul>`
+            : '<p class="muted" style="margin:0;font-size:13px">Nadie está libre a esa hora. Cambia la fecha u hora abajo.</p>'}</div>`);
       }
-      if (a.kind === 'cita') {
-        const btn = (st, cls, ic, txt) => `<button type="button" class="btn ${cls}" data-status="${st}">${icon(ic, 15)} ${txt}</button>`;
-        top += `<div class="quick">
-          ${a.status === 'completada' ? btn('confirmada', '', 'undo', 'Deshacer') : btn('completada', 'btn-ok', 'check', 'Completada')}
-          ${a.status === 'no_asistio' ? btn('confirmada', '', 'undo', 'Sí asistió') : btn('no_asistio', '', 'circle-x', 'No asistió')}
-          ${a.status === 'cancelada' ? btn('confirmada', 'btn-primary', 'undo', 'Reactivar') : btn('cancelada', 'btn-danger', 'ban', 'Cancelar')}
-        </div>`;
-        if (a.phone) {
-          top += `<div class="contact"><a class="btn" href="${esc(waLink(a.phone, state.settings.whatsapp_cc))}" target="_blank" rel="noopener">${icon('message')} WhatsApp</a>
-            <a class="btn" href="tel:${esc(a.phone)}">${icon('phone')} Llamar</a></div>`;
-        }
-      }
+    }
+    // Estado de la cita: tres botones iguales; el activo se marca y al tocarlo se deshace
+    let statusHtml = '';
+    if (a && a.kind === 'cita') {
+      const tile = (st, cls, ic, txt, onTxt) => {
+        const on = a.status === st;
+        return `<button type="button" class="st-tile ${cls} ${on ? 'on' : ''}" data-status="${on ? 'confirmada' : st}" aria-pressed="${on}">
+          ${icon(ic, 20)}<b>${on ? onTxt : txt}</b><small>${on ? 'Toca para deshacer' : '&nbsp;'}</small></button>`;
+      };
+      statusHtml = `<div class="section-t">Estado</div><div class="st-grid">
+        ${tile('completada', 'ok', 'check-circle', 'Corte terminado', 'Corte terminado')}
+        ${tile('no_asistio', 'warn', 'user-x', 'No asistió', 'No asistió')}
+        ${tile('cancelada', 'danger', 'ban', 'Cancelar', 'Cancelada')}</div>`;
     }
     const opts = (v.kind === 'cita' ? `<option value="0" ${v.barber_id === 0 ? 'selected' : ''}>Por asignar</option>` : '') +
       barbers.map((x) => `<option value="${x.id}" ${x.id === v.barber_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
     $('#apptBody').innerHTML = `<div class="enter">
       ${top ? `<div class="card">${top}</div>` : ''}
+      ${statusHtml ? `<div class="card">${statusHtml}</div>` : ''}
       <form class="card form" id="apptForm" autocomplete="off" novalidate ${readMode ? 'hidden' : ''}>
-        ${readMode ? '<div class="section-t">Editar cita</div>' : ''}
+        ${readMode ? '<div class="section-t">Cambiar fecha u hora</div>' : ''}
         ${isNew ? `<div class="seg kind-seg" role="radiogroup" aria-label="Tipo">
           <button type="button" class="on" data-kind="cita" role="radio" aria-checked="true">Cita</button>
           <button type="button" data-kind="bloqueo" role="radio" aria-checked="false">Bloquear horario</button></div>` : ''}
-        <label class="field only-cita" ${v.kind === 'bloqueo' ? 'hidden' : ''}><span>Cliente</span><input name="name" value="${esc(v.name)}" placeholder="Nombre del cliente" maxlength="120"></label>
-        <label class="field only-cita" ${v.kind === 'bloqueo' ? 'hidden' : ''}><span>Teléfono</span><input name="phone" type="tel" inputmode="tel" value="${esc(v.phone)}" placeholder="10 dígitos" maxlength="20"></label>
-        <div class="field only-cita" ${v.kind === 'bloqueo' ? 'hidden' : ''}><span>Servicio</span>
-          <div class="seg svc-seg">${Object.keys(SVC).map((k) => `<button type="button" data-svc="${k}" class="${svc === k ? 'on' : ''}">${SVC[k]}</button>`).join('')}</div></div>
-        <label class="field"><span>Barbero</span><select name="barber_id">${opts}</select></label>
+        <label class="field only-cita" ${v.kind === 'bloqueo' || readMode ? 'hidden' : ''}><span>Cliente</span><input name="name" value="${esc(v.name)}" placeholder="Nombre del cliente" maxlength="120"></label>
+        <label class="field only-cita" ${v.kind === 'bloqueo' || readMode ? 'hidden' : ''}><span>Teléfono</span><input name="phone" type="tel" inputmode="tel" value="${esc(v.phone)}" placeholder="10 dígitos" maxlength="20"></label>
+        <div class="field only-cita" ${v.kind === 'bloqueo' || readMode ? 'hidden' : ''}><span>Servicio</span>
+          <div class="seg svc-seg">${Object.keys(SVC).map((k) => `<button type="button" data-svc="${k}" class="${svcArr(svc).includes(k) ? 'on' : ''}" aria-pressed="${svcArr(svc).includes(k)}">${SVC[k]}</button>`).join('')}</div></div>
+        <label class="field" ${readMode ? 'hidden' : ''}><span>Barbero</span><select name="barber_id">${opts}</select></label>
         <div class="grid-2">
           <label class="field"><span>Fecha</span><input type="date" name="date" value="${date}" required></label>
           <label class="field"><span>Hora</span><select name="start">${timeOptions(v.start_min)}</select></label>
         </div>
-        <label class="field"><span>Duración</span><input name="duration" inputmode="numeric" value="${v.duration}" maxlength="3" autocomplete="off"></label>
-        <label class="field"><span id="notesLabel">${v.kind === 'bloqueo' ? 'Motivo' : 'Notas'}</span>
+        <label class="field" ${readMode ? 'hidden' : ''}><span>Duración</span><input name="duration" inputmode="numeric" value="${v.duration}" maxlength="3" autocomplete="off"></label>
+        <label class="field" ${readMode ? 'hidden' : ''}><span id="notesLabel">${v.kind === 'bloqueo' ? 'Motivo' : 'Notas'}</span>
           <textarea name="notes" rows="2" maxlength="500" placeholder="${v.kind === 'bloqueo' ? 'Ej. Comida, junta, día personal…' : 'Ej. Corte y barba, degradado bajo…'}">${esc(v.notes)}</textarea></label>
       </form>
-      <div class="panel-foot">
-        ${isNew ? '' : `<button class="btn btn-ghost" type="button" data-del style="color:var(--red-text)">${icon('trash', 15)} Eliminar</button>`}
-        <span class="spacer"></span><button class="btn" type="button" data-back>${isNew ? 'Cancelar' : 'Volver'}</button>
-        ${readMode ? `<button class="btn btn-primary" type="button" data-edit>${icon('pencil', 15)} Editar</button>` : ''}
-        <button class="btn btn-primary" type="button" data-save ${readMode ? 'hidden' : ''}>${isNew ? 'Agendar' : a?.barber_id === 0 ? 'Asignar' : 'Guardar'}</button>
+      <div class="panel-foot appt-foot">
+        ${isNew ? '' : `<button class="btn btn-lg btn-danger" type="button" data-del>${icon('trash', 16)} Eliminar</button>`}
+        ${readMode ? `<button class="btn btn-lg btn-primary" type="button" data-edit>${icon('clock', 16)} Cambiar hora</button>` : ''}
+        <button class="btn btn-lg btn-primary" type="button" data-save ${readMode ? 'hidden' : ''}>${icon('check', 16)} ${isNew ? 'Agendar' : 'Guardar'}</button>
       </div></div>`;
 
     const root = $('#apptBody');
@@ -787,8 +870,11 @@
     const setDur = (m) => { f.duration.value = m; };
 
     $$('.svc-seg button', f).forEach((btn) => btn.addEventListener('click', () => {
-      svc = btn.dataset.svc;
-      $$('.svc-seg button', f).forEach((x) => x.classList.toggle('on', x === btn));
+      // Varios a la vez (al menos uno)
+      btn.classList.toggle('on');
+      if (!$$('.svc-seg button.on', f).length) btn.classList.add('on');
+      btn.setAttribute('aria-pressed', String(btn.classList.contains('on')));
+      svc = $$('.svc-seg button.on', f).map((x) => x.dataset.svc).join(',');
       setDur(durFor(+f.barber_id.value, svc));
     }));
     $('[data-edit]', root)?.addEventListener('click', (e) => {
@@ -802,7 +888,7 @@
       $$('.kind-seg button', f).forEach((x) => { x.classList.toggle('on', x === btn); x.setAttribute('aria-checked', String(x === btn)); });
       $$('.only-cita', f).forEach((x) => { x.hidden = kind === 'bloqueo'; });
       $('#notesLabel', f).textContent = kind === 'bloqueo' ? 'Motivo' : 'Notas';
-      saveBtn.textContent = kind === 'bloqueo' ? 'Bloquear' : 'Agendar';
+      saveBtn.innerHTML = `${icon('check', 16)} ${kind === 'bloqueo' ? 'Bloquear' : 'Agendar'}`;
       const pendingOpt = f.barber_id.querySelector('option[value="0"]');
       if (pendingOpt) {
         pendingOpt.disabled = kind === 'bloqueo';
@@ -812,14 +898,17 @@
       if (kind === 'bloqueo' && !durTouched) setDur(60);
     }));
     f.barber_id.addEventListener('change', () => { if (!durTouched && kind === 'cita') setDur(durFor(+f.barber_id.value, svc)); });
-    $$('[data-pick]', root).forEach((c) => c.addEventListener('click', () => {
-      f.barber_id.value = c.dataset.pick;
-      f.barber_id._dd?.sync();
-      $$('[data-pick]', root).forEach((x) => x.classList.toggle('best', x === c));
-      setDur(durFor(+c.dataset.pick, svc));
+    // Asignar al tocar un barbero libre de la lista
+    $$('[data-pick]', root).forEach((c) => c.addEventListener('click', async () => {
+      const bb = barberById(+c.dataset.pick);
+      c.disabled = true;
+      try {
+        await api('/api/admin/appointments', { body: { ...payloadOf(a, date), barber_id: bb.id, duration: durFor(bb.id, a.service || 'corte') || a.duration } });
+        toast(`Asignada a ${bb.name}`);
+        closeAppt();
+        load();
+      } catch (err) { toast(err.message, 'error', 5000); c.disabled = false; }
     }));
-    const firstPick = $('[data-pick]', root);
-    if (firstPick) { f.barber_id.value = firstPick.dataset.pick; f.barber_id._dd?.sync(); setDur(durFor(+firstPick.dataset.pick, svc)); }
 
     $('[data-sent]', root)?.addEventListener('click', () => markSent(a));
     $('[data-confirm]', root)?.addEventListener('click', async (e) => {
@@ -839,11 +928,13 @@
       saveBtn.disabled = true;
       try {
         await api('/api/admin/appointments', { body });
-        const assigned = a && a.barber_id === 0 && body.barber_id;
-        toast(assigned ? `Asignada a ${barberById(body.barber_id).name}` : isNew ? (kind === 'bloqueo' ? 'Horario bloqueado' : `Cita agendada · ${label12(UI.toMin(body.start))}`) : 'Cambios guardados');
+        const moved = a && a.kind === 'cita' && (body.date !== date || UI.toMin(body.start) !== a.start_min);
+        if (!moved) toast(isNew ? (kind === 'bloqueo' ? 'Horario bloqueado' : `Cita agendada · ${label12(UI.toMin(body.start))}`) : 'Cambios guardados');
         if (body.date !== state.date && state.apptBack === 'agenda') { state.date = body.date; renderAgendaHead(); }
         closeAppt();
         load();
+        // Si cambió la fecha o la hora, avisarle al cliente
+        if (moved) askNotify(a, body.date, UI.toMin(body.start), body.barber_id);
       } catch (err) {
         toast(err.message, 'error', 5000);
         saveBtn.disabled = false;
@@ -855,7 +946,7 @@
       btn.disabled = true;
       try {
         await api(`/api/admin/appointments/${a.id}/status`, { body: { status: st } });
-        toast({ completada: 'Marcada como completada', no_asistio: 'Marcada como no asistió', cancelada: 'Cita cancelada', confirmada: 'Cita activa de nuevo' }[st]);
+        toast({ completada: 'Corte terminado', no_asistio: 'Marcada como no asistió', cancelada: 'Cita cancelada', confirmada: 'Cita activa de nuevo' }[st]);
         closeAppt();
         load();
       } catch (err) { toast(err.message, 'error', 5000); btn.disabled = false; }
@@ -871,6 +962,19 @@
       } catch (err) { toast(err.message, 'error'); }
     });
   }
+  /** Cuando cambia la fecha u hora de una cita: aviso con el botón para mandarle WhatsApp al cliente. */
+  function askNotify(a, date, startMin, barberId = a.barber_id) {
+    const when = `${longDate(date).toLowerCase()} a las ${label12(startMin)}`;
+    if (!a.phone) { toast(`Avisa a ${first(a.name)} que su cita cambió al ${when}.`, 'info', 7000); return; }
+    const who = barberId ? barberById(barberId)?.name : '';
+    const msg = `Hola ${first(a.name)}, te escribimos de ${state.settings.shop_name}. Tu cita${who ? ' con ' + who : ''} cambió al ${when}. ¿Te queda bien? ¡Gracias!`;
+    const m = UI.overlay({
+      title: 'Cita cambiada',
+      body: `<p class="muted" style="margin:0;line-height:1.6">Avisa a <b style="color:var(--text)">${esc(a.name)}</b> que su cita cambió al <b style="color:var(--text)">${esc(when)}</b>.</p>`,
+      footer: `<span class="spacer"></span><button class="btn" type="button" data-close>Ahora no</button>${UI.waBtn(`${waLink(a.phone, state.settings.whatsapp_cc)}?text=${encodeURIComponent(msg)}`, 'Avisar por WhatsApp', 'data-wa')}`,
+    });
+    m.el.querySelector('[data-wa]').addEventListener('click', () => setTimeout(() => m.close(), 100));
+  }
   const closeAppt = () => showSection(state.apptBack || 'home');
   $('[data-section="appt"]').addEventListener('click', (e) => { if (e.target.closest('[data-back]')) closeAppt(); });
 
@@ -885,16 +989,16 @@
     for (let k = 0; k < 7; k++) s[k] = { on: days.includes(k), start: st.shop_open || '10:00', end: st.shop_close || '20:00' };
     return s;
   }
-  async function downscale(file, max = 1600) {
+  async function downscale(file, max = 1600, quality = 0.9, force = false) {
     try {
       const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
       const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
-      if (k === 1 && file.size < 2.5e6) return file;
+      if (k === 1 && file.size < (force ? 4e5 : 2.5e6)) return file;
       const c = document.createElement('canvas');
       c.width = Math.round(bmp.width * k);
       c.height = Math.round(bmp.height * k);
       c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', quality));
       return blob ? new File([blob], 'foto.jpg', { type: 'image/jpeg' }) : file;
     } catch { return file; }
   }
@@ -917,7 +1021,7 @@
           <li class="bitem ${b.active ? '' : 'is-off'}" data-id="${b.id}">
             ${avatar(b, 'lg')}
             <div class="t"><b>${esc(b.name)}${b.active ? '' : ' <span class="tag">Oculto</span>'}</b><span>${esc(b.specialty || 'Barbero')}</span>
-              <small>Corte ${b.durations?.corte ?? b.duration} min · Barba ${b.durations?.barba ?? '—'} min</small></div>
+              <small>Corte ${b.durations?.corte ?? b.duration} · Barba ${b.durations?.barba ?? '—'} · Cejas ${b.durations?.cejas ?? '—'} min</small></div>
             <div class="ord">
               <button class="icon-btn" data-up ${i === 0 ? 'disabled' : ''} aria-label="Subir">${icon('chevron-up', 14)}</button>
               <button class="icon-btn" data-down ${i === bs.length - 1 ? 'disabled' : ''} aria-label="Bajar">${icon('chevron-down', 14)}</button>
@@ -932,7 +1036,20 @@
     if (j < 0 || j >= bs.length) return;
     [bs[i], bs[j]] = [bs[j], bs[i]];
     state.data.barbers = bs;
+    // Se deslizan a su nuevo lugar (se mide antes y después y se anima la diferencia)
+    const before = new Map($$('.bitem', bBody).map((el) => [el.dataset.id, el.getBoundingClientRect().top]));
     showBarberList();
+    $('.enter', bBody)?.classList.remove('enter');
+    if (!reduceMotion) {
+      $$('.bitem', bBody).forEach((el) => {
+        const dy = (before.get(el.dataset.id) ?? 0) - el.getBoundingClientRect().top;
+        if (!dy) return;
+        const moving = el.dataset.id === String(id);
+        el.animate([{ transform: `translateY(${dy}px)`, zIndex: moving ? 2 : 1 }, { transform: 'none', zIndex: moving ? 2 : 1 }],
+          { duration: 320, easing: EASE });
+        if (moving) el.animate([{ boxShadow: '0 10px 24px rgba(0,0,0,.12)' }, { boxShadow: '0 0 0 rgba(0,0,0,0)' }], { duration: 420, easing: EASE });
+      });
+    }
     try { await api('/api/admin/barbers/order', { body: { ids: bs.map((b) => b.id) } }); load({ silent: true }); } catch (err) { toast(err.message, 'error'); }
   }
   function showBarberForm(b) {
@@ -940,7 +1057,7 @@
     const used = new Set(barberList().map((x) => x.color));
     const v = b ? JSON.parse(JSON.stringify(b)) : {
       name: '', specialty: '', whatsapp_raw: '', color: BOOT.colors.find((c) => !used.has(c)) || BOOT.colors[0], duration_min: null,
-      dur_corte: general(), dur_barba: +state.settings.barba_duration || 20, own_schedule: false,
+      dur_corte: general(), dur_barba: +state.settings.barba_duration || 20, dur_cejas: +state.settings.cejas_duration || 5, own_schedule: false,
       schedule: defaultSchedule(), break_start: '', break_end: '', active: true, photo: null, initials: '',
     };
     if (!v.own_schedule) v.schedule = defaultSchedule();
@@ -975,9 +1092,10 @@
         <label class="field"><span>Nombre</span><input name="name" value="${esc(v.name)}" maxlength="80" placeholder="Ej. Luis Hernández" required></label>
         <label class="field"><span>Descripción <small>(la ven tus clientes)</small></span><input name="specialty" value="${esc(v.specialty)}" maxlength="140" placeholder="Ej. Fades, diseños y cortes modernos"></label>
         <label class="field"><span>WhatsApp <small>(opcional)</small></span><input name="whatsapp" type="tel" inputmode="tel" value="${esc(v.whatsapp_raw || '')}" maxlength="20" placeholder="10 dígitos"></label>
-        <div class="grid-2">
+        <div class="grid-3">
           <label class="field"><span>Corte</span><input name="dur_corte" inputmode="numeric" maxlength="3" value="${v.dur_corte ?? ''}" autocomplete="off"></label>
           <label class="field"><span>Barba</span><input name="dur_barba" inputmode="numeric" maxlength="3" value="${v.dur_barba ?? ''}" autocomplete="off"></label>
+          <label class="field"><span>Cejas</span><input name="dur_cejas" inputmode="numeric" maxlength="3" value="${v.dur_cejas ?? ''}" autocomplete="off"></label>
         </div>
         <p class="field-note" data-ambos></p>
         <label class="switch"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}><i></i>Visible para clientes</label>
@@ -1010,13 +1128,12 @@
     const pf = $('#pf');
     enhanceCombo(f.dur_corte, DURS, 'min');
     enhanceCombo(f.dur_barba, [10, 15, 20, 25, 30], 'min');
+    enhanceCombo(f.dur_cejas, [5, 10, 15], 'min');
     const syncAmbos = () => {
-      const c = +f.dur_corte.value || general(), bb = +f.dur_barba.value || +state.settings.barba_duration || 20;
-      $('[data-ambos]', f).textContent = `Corte + barba aparta ${c + bb} min en la agenda.`;
+      const c = +f.dur_corte.value || general(), bb = +f.dur_barba.value || +state.settings.barba_duration || 20, cj = +f.dur_cejas.value || +state.settings.cejas_duration || 5;
+      $('[data-ambos]', f).textContent = `Minutos de cada servicio. Si el cliente elige varios, se suman (los tres: ${c + bb + cj} min).`;
     };
-    [f.dur_corte, f.dur_barba].forEach((x) => x.addEventListener('input', () => { x.value = x.value.replace(/\D/g, ''); syncAmbos(); }));
-    f.dur_corte.addEventListener('change', syncAmbos);
-    f.dur_barba.addEventListener('change', syncAmbos);
+    [f.dur_corte, f.dur_barba, f.dur_cejas].forEach((x) => { x.addEventListener('input', () => { x.value = x.value.replace(/\D/g, ''); syncAmbos(); }); x.addEventListener('change', syncAmbos); });
     syncAmbos();
     f.own_schedule.addEventListener('change', () => {
       $('[data-own]', f).hidden = !f.own_schedule.checked;
@@ -1071,6 +1188,7 @@
       }
       if (!(+f.dur_corte.value >= 5)) { f.dur_corte.focus(); return toast('Escribe los minutos de un corte.', 'error'); }
       if (!(+f.dur_barba.value >= 5)) { f.dur_barba.focus(); return toast('Escribe los minutos de una barba.', 'error'); }
+      if (!(+f.dur_cejas.value >= 5)) { f.dur_cejas.focus(); return toast('Escribe los minutos de cejas (mínimo 5).', 'error'); }
       const bs = f.break_start.value, be = f.break_end.value;
       if ((bs || be) && (!bs || !be || be <= bs)) return toast('Revisa la hora de comida.', 'error', 5000);
       const fd = new FormData();
@@ -1082,6 +1200,7 @@
       fd.append('duration_min', '0');
       fd.append('dur_corte', f.dur_corte.value);
       fd.append('dur_barba', f.dur_barba.value);
+      fd.append('dur_cejas', f.dur_cejas.value);
       if (f.active.checked) fd.append('active', '1');
       if (own) { fd.append('own_schedule', '1'); fd.append('schedule', JSON.stringify(schedule)); }
       fd.append('break_start', bs);
@@ -1145,38 +1264,62 @@
       <div class="card panel form">
         <div class="section-t">Barbería</div>
         <label class="field"><span>Nombre</span><input name="shop_name" value="${esc(s.shop_name)}" maxlength="80" required></label>
-        <label class="field"><span>Frase de bienvenida</span><input name="tagline" value="${esc(s.tagline)}" maxlength="120"></label>
-        <label class="field"><span>Dirección</span><input name="address" value="${esc(s.address)}" maxlength="160"></label>
+        <label class="field"><span>Dirección <small>(también la usa el mapa)</small></span><input name="address" value="${esc(s.address)}" maxlength="160" placeholder="Calle, número, colonia y ciudad"></label>
         <label class="field"><span>Teléfono</span><input name="phone" type="tel" inputmode="tel" value="${esc(s.phone)}" maxlength="30"></label>
         <label class="field"><span>WhatsApp <small>(tus clientes podrán escribirte o pedir que los agendes)</small></span><input name="whatsapp" type="tel" inputmode="tel" value="${esc(s.whatsapp || '')}" maxlength="20" placeholder="10 dígitos"></label>
       </div>
       <div class="card panel form">
+        <div class="section-t">Página principal</div>
+        <div class="hero-prev" data-heroprev><b></b></div>
+        <div class="chips">
+          <label class="btn btn-sm" for="heroInput">${icon('image', 14)} <span data-herolbl>Agregar imagen</span></label>
+          <button type="button" class="btn btn-sm btn-ghost" data-herorm>Quitar imagen</button>
+          <input type="file" accept="image/*" id="heroInput" class="file-hide">
+        </div>
+        <label class="field"><span>Texto de la portada</span><input name="tagline" value="${esc(s.tagline)}" maxlength="120" placeholder="Ej. Tu corte, a tu hora."></label>
+        <label class="field"><span>Enlace de Google Maps <small>(botón "Cómo llegar")</small></span><input name="maps_url" type="url" inputmode="url" value="${esc(s.maps_url || '')}" maxlength="300" placeholder="https://maps.app.goo.gl/…"></label>
+        <p class="field-note">En Google Maps busca tu barbería, toca Compartir y pega aquí el enlace.</p>
+        <label class="field"><span>Ubicación en el mapa <small>(latitud, longitud)</small></span><input name="maps_coords" inputmode="decimal" value="${esc(s.maps_coords || '')}" maxlength="60" placeholder="31.3256, -110.9461"></label>
+        <p class="field-note">En Google Maps mantén presionado tu local y copia los números que aparecen.</p>
+      </div>
+      <div class="card panel form">
         <div class="section-t">Reservas</div>
-        <div class="grid-2">
+        <div class="grid-3">
           <label class="field"><span>Corte</span><input name="default_duration" inputmode="numeric" maxlength="3" value="${esc(s.default_duration)}" autocomplete="off"></label>
           <label class="field"><span>Barba</span><input name="barba_duration" inputmode="numeric" maxlength="3" value="${esc(s.barba_duration || 20)}" autocomplete="off"></label>
+          <label class="field"><span>Cejas</span><input name="cejas_duration" inputmode="numeric" maxlength="3" value="${esc(s.cejas_duration || 5)}" autocomplete="off"></label>
         </div>
-        <p class="field-note" style="margin-top:-6px">Tiempos generales. Cada barbero puede tener los suyos.</p>
-        <label class="field"><span>Primer horario en línea</span><select name="min_notice">
-          ${[15, 30, 45, 60].map((m) => opt(m, s.min_notice, `${m} min después de la hora actual`)).join('')}</select></label>
-        <label class="field"><span>Avisarme de citas sin confirmar</span><select name="confirm_alert">
-          ${opt(0, s.confirm_alert, 'No avisar')}${[15, 30, 45, 60].map((m) => opt(m, s.confirm_alert, `${m} min antes`)).join('')}</select></label>
+        <p class="field-note" style="margin-top:-6px">Tiempos generales para corte, barba y cejas. Puedes configurar sus tiempos en <button class="mini-link" type="button" data-team>Barberos</button>.</p>
+        <label class="field"><span>Tiempo de anticipación para agendar cita</span><select name="min_notice">
+          ${noticeOpts(s.min_notice, opt)}</select></label>
+        <p class="field-note" style="margin-top:-6px">El tiempo con anticipación que tiene tu cliente para agendar la cita.</p>
         <label class="field"><span>Se puede reservar con</span><select name="days_ahead">
-          ${[7, 14, 21, 30].map((dd) => opt(dd, s.days_ahead, `${dd} días de anticipación`)).join('')}</select></label>
+          ${[1, 2, 3, 4, 5, 6, 7, 14, 21, 30].map((dd) => opt(dd, s.days_ahead, `${dd} ${dd === 1 ? 'día' : 'días'} de anticipación`)).join('')}</select></label>
         <label class="field"><span>Citas próximas por teléfono</span><select name="max_per_phone">
           ${[1, 2, 3, 5].map((m) => opt(m, s.max_per_phone, `${m} ${m === 1 ? 'cita' : 'citas'}`)).join('')}</select></label>
       </div>
       <div class="card panel form">
         <div class="section-t">Cualquier barbero</div>
         <label class="switch"><input type="checkbox" name="allow_any" value="1" ${s.allow_any === '1' ? 'checked' : ''}><i></i>El cliente puede elegir "Cualquier barbero"</label>
-        <label class="field"><span>Cuando lo elige</span><select name="any_mode">
-          ${opt('auto', s.any_mode === 'manual' ? 'manual' : 'auto', 'Asignarla sola (el que esté libre)')}${opt('manual', s.any_mode, 'Dejarla por asignar')}</select></label>
+        <div class="field"><span class="lbl-help">Cuando lo elige <button type="button" class="help-q" data-help aria-label="¿Qué significa?" aria-expanded="false">?</button></span>
+          <div class="help-pop" data-helppop hidden><p><b>Asignarla sola:</b> la cita se le da al barbero que esté libre a esa hora (el que tenga menos citas).</p><p><b>Dejarla por asignar:</b> la cita queda en "Por asignar" y tú eliges qué barbero la atiende.</p></div>
+          <select name="any_mode">${opt('auto', s.any_mode === 'manual' ? 'manual' : 'auto', 'Asignarla sola')}${opt('manual', s.any_mode, 'Dejarla por asignar')}</select></div>
       </div>
-      ${window.DEMO ? `<div class="card panel form">
-        <div class="section-t">Demostración</div>
-        <p class="field-note" style="margin:0">Los datos se guardan solo en este teléfono.</p>
-        <button class="btn" type="button" data-reset>${icon('undo', 15)} Reiniciar datos de ejemplo</button>
-      </div>` : ''}
+      <div class="card panel form">
+        <div class="section-t">Notificaciones</div>
+        <label class="switch"><input type="checkbox" data-notif><i></i>Avisos en este teléfono</label>
+        <p class="field-note" data-notifnote></p>
+        <label class="field"><span>Avisarme de citas sin confirmar</span><select name="confirm_alert">
+          ${opt(0, s.confirm_alert, 'No avisar')}${[15, 30, 45, 60].map((m) => opt(m, s.confirm_alert, `${m} min antes`)).join('')}</select></label>
+        <button class="btn" type="button" data-notiftest hidden>${icon('bell', 15)} Probar aviso</button>
+      </div>
+      <div class="card panel form">
+        <div class="section-t">App</div>
+        ${UI.app.standalone()
+          ? `<p class="field-note">${icon('check', 14)} Ya la estás usando como app.</p>`
+          : `<p class="field-note">Instala el panel para abrirlo desde tu pantalla de inicio, como cualquier app.</p>
+             <button class="btn btn-primary" type="button" data-install>${icon('smartphone', 15)} Instalar app</button>`}
+      </div>
       <div class="panel-foot">
         <button class="btn btn-ghost" type="button" data-logout>${icon('logout', 15)} Salir</button>
         <span class="spacer"></span>
@@ -1184,11 +1327,20 @@
       </div>
     </form>`;
     const f = $('#sForm');
+    bindHero(f);
+    $('[data-help]', f).addEventListener('click', (e) => {
+      const pop = $('[data-helppop]', f);
+      pop.hidden = !pop.hidden;
+      e.currentTarget.setAttribute('aria-expanded', String(!pop.hidden));
+    });
+    bindNotify(f);
+    $('[data-install]', f)?.addEventListener('click', () => UI.app.install());
     enhanceSelects(f);
     enhanceCombo(f.default_duration, DURS, 'min');
     enhanceCombo(f.barba_duration, [10, 15, 20, 25, 30], 'min');
-    [f.default_duration, f.barba_duration].forEach((x) => x.addEventListener('input', () => { x.value = x.value.replace(/\D/g, ''); }));
-    $('[data-team]', f)?.addEventListener('click', () => showSection('barbers'));
+    enhanceCombo(f.cejas_duration, [5, 10, 15], 'min');
+    [f.default_duration, f.barba_duration, f.cejas_duration].forEach((x) => x.addEventListener('input', () => { x.value = x.value.replace(/\D/g, ''); }));
+    $$('[data-team]', f).forEach((x) => x.addEventListener('click', () => showSection('barbers')));
     $$('.day-chips .chip', f).forEach((c) => c.addEventListener('click', () => {
       c.classList.toggle('on');
       c.setAttribute('aria-pressed', String(c.classList.contains('on')));
@@ -1212,6 +1364,7 @@
       data.shop_days = $$('.day-chips .chip.on', f).map((c) => +c.dataset.day);
       if (!(+data.default_duration >= 5)) { f.default_duration.focus(); return toast('Escribe los minutos de un corte.', 'error'); }
       if (!(+data.barba_duration >= 5)) { f.barba_duration.focus(); return toast('Escribe los minutos de una barba.', 'error'); }
+      if (!(+data.cejas_duration >= 5)) { f.cejas_duration.focus(); return toast('Escribe los minutos de cejas (mínimo 5).', 'error'); }
       if (!data.shop_days.length) return toast('Elige al menos un día que abra la barbería.', 'error');
       if (data.shop_close <= data.shop_open) return toast('La hora de cierre debe ser después de la apertura.', 'error');
       const btn = $('[data-save]', f);
@@ -1228,6 +1381,83 @@
     });
   }
 
+  /** Opciones de anticipación: 15 min … 1 día. */
+  function noticeOpts(cur, opt) {
+    const list = [15, 30, 45, 60, 90, 120, 180, 240, 1440];
+    if (cur && !list.includes(+cur)) list.push(+cur);
+    const txt = (m) => (m < 60 ? `${m} minutos` : m === 60 ? '1 hora' : m === 90 ? '1 hora y media' : m === 1440 ? '1 día' : m % 60 ? `${m} minutos` : `${m / 60} horas`);
+    return list.sort((x, y) => x - y).map((m) => opt(m, cur, txt(m))).join('');
+  }
+
+  /** Portada del cliente: texto en vivo y foto de fondo (se sube al elegirla). */
+  function bindHero(f) {
+    const prev = $('[data-heroprev]', f);
+    const rm = $('[data-herorm]', f);
+    const src = (p) => (!p ? '' : /^(data:|https?:|\/)/.test(p) ? p : UI.BASE + '/' + p);
+    const paint = () => {
+      const img = state.settings.hero_image;
+      prev.classList.toggle('has-img', !!img);
+      prev.style.backgroundImage = img ? `url("${src(img)}")` : '';
+      $('b', prev).innerHTML = esc(f.tagline.value.trim() || 'Agenda tu cita en línea.').replace(/,\s*/, ',<br>');
+      rm.hidden = !img;
+      $('[data-herolbl]', f).textContent = img ? 'Cambiar imagen' : 'Agregar imagen';
+    };
+    const send = async (fd, ok) => {
+      try {
+        const r = await api('/api/admin/hero', { body: fd });
+        state.settings = r.settings;
+        paint();
+        toast(ok);
+      } catch (err) { toast(err.message, 'error', 5000); }
+    };
+    f.tagline.addEventListener('input', paint);
+    $('#heroInput', f).addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      if (!file.type.startsWith('image/')) return toast('Elige una imagen (JPG, PNG o WebP).', 'error');
+      const fd = new FormData();
+      fd.append('photo', await downscale(file, 1400, 0.82, true), 'portada.jpg');
+      send(fd, 'Imagen de portada guardada');
+    });
+    rm.addEventListener('click', () => { const fd = new FormData(); fd.append('remove', '1'); send(fd, 'Imagen quitada'); });
+    paint();
+  }
+
+  /** Avisos del sistema en este teléfono (cada barbero los activa en el suyo). */
+  function bindNotify(f) {
+    const sw = $('[data-notif]', f), note = $('[data-notifnote]', f), test = $('[data-notiftest]', f);
+    const paint = () => {
+      const iosTab = UI.app.isIOS() && !UI.app.standalone();
+      const sup = UI.notifySupported();
+      const perm = sup ? Notification.permission : 'none';
+      sw.checked = UI.notifyOn();
+      sw.disabled = iosTab || !sup || perm === 'denied';
+      test.hidden = !UI.notifyOn();
+      note.textContent = iosTab ? 'En iPhone primero instala la app (abajo) y ábrela desde su ícono; ahí podrás activar los avisos.'
+        : !sup ? 'Este navegador no permite avisos.'
+          : perm === 'denied' ? 'Activa las notificaciones para recibir avisos en tiempo real.'
+            : UI.notifyOn() ? 'Te avisamos de reservas nuevas y de citas sin confirmar mientras la app esté abierta o en segundo plano.'
+              : 'Recibe un aviso en este teléfono cuando llegue una reserva nueva.';
+    };
+    sw.addEventListener('change', async () => {
+      if (sw.checked) {
+        let p = Notification.permission;
+        if (p === 'default') p = await Notification.requestPermission();
+        if (p === 'granted') {
+          localStorage.setItem(UI.NOTIFY_KEY, '1');
+          UI.notify('Avisos activados', 'Así te avisaremos de las reservas nuevas.', 'test');
+          toast('Avisos activados');
+        } else toast('No se dio permiso para los avisos.', 'error');
+      } else localStorage.setItem(UI.NOTIFY_KEY, '0');
+      paint();
+    });
+    test.addEventListener('click', async () => {
+      if (!(await UI.notify('Nueva reserva', 'Juan Pérez con Luis · Hoy 5:30 pm', 'test'))) toast('No se pudo mostrar el aviso.', 'error');
+    });
+    paint();
+  }
+
   // =====================================================================
   //  Compartir: enlace y QR para reservar
   // =====================================================================
@@ -1239,7 +1469,7 @@
         <label class="field"><span>Enlace de reservas</span><input value="${esc(url)}" readonly data-link></label>
         <div class="row2">
           <button class="btn btn-primary" type="button" data-copy>${icon('copy', 15)} Copiar enlace</button>
-          <a class="btn" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${icon('message', 15)} Enviar por WhatsApp</a>
+          ${UI.waBtn('https://wa.me/?text=' + encodeURIComponent(msg), 'Enviar por WhatsApp', '', '')}
         </div>
         <a class="mini-link" href="${esc(url)}" target="_blank" rel="noopener">Ver la página como cliente</a>
       </div>
@@ -1279,7 +1509,8 @@
     state.section = name;
     syncNav(cur, name);
     document.body.classList.toggle('in-agenda', name === 'agenda');
-    $('#fab').classList.toggle('hide', !(name === 'home' || name === 'agenda'));
+    document.body.classList.toggle('in-appt', name === 'appt'); // la cita tapa la barra de abajo
+    $('#fab').classList.toggle('hide', name !== 'agenda'); // el + sólo en la Agenda
     const enter = () => {
       outEl.hidden = true;
       inEl.hidden = false;
@@ -1288,16 +1519,19 @@
       if (name === 'settings') renderSettings();
       if (name === 'share') renderShare();
       if (name === 'agenda') {
+        renderViews();
         renderBoard();
         tick(true);
         state.scrolledFor = state.data?.date;
         requestAnimationFrame(() => scrollToNow(false));
       }
       after?.();
-      if (!reduceMotion) inEl.animate([{ transform: `translateX(${dir * 28}px)`, opacity: 0.3 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: EASE });
+      // Sin doble animación: el contenido ya entra con el apartado
+      $$('.enter', inEl).forEach((x) => x.classList.remove('enter'));
+      if (!reduceMotion) inEl.animate([{ transform: `translateX(${dir * 14}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.16, 1, .3, 1)' });
     };
     if (reduceMotion) { enter(); return; }
-    outEl.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${-dir * 28}px)`, opacity: 0 }], { duration: 160, easing: EASE }).onfinish = enter;
+    outEl.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${-dir * 10}px)`, opacity: 0 }], { duration: 120, easing: 'cubic-bezier(.4, 0, 1, 1)' }).onfinish = enter;
   }
   function syncNav(from, to) {
     const group = $('#nav');
@@ -1316,7 +1550,9 @@
   }
   $('#nav').addEventListener('click', (e) => {
     const b = e.target.closest('[data-nav]');
-    if (b) showSection(b.dataset.nav, b.dataset.nav === 'barbers' && state.section === 'barbers' ? showBarberList : undefined);
+    if (!b) return;
+    if (b.dataset.nav === 'agenda' && state.only) { state.only = null; renderOnly(); }
+    showSection(b.dataset.nav, b.dataset.nav === 'barbers' && state.section === 'barbers' ? showBarberList : undefined);
   });
   $('#fab').addEventListener('click', () => openAppt(null));
 
@@ -1324,6 +1560,7 @@
   function go(date) {
     if (!date || date === state.date) return;
     state.date = date;
+    state.animBoard = true;
     renderAgendaHead();
     load();
   }
@@ -1334,6 +1571,7 @@
     if (!b || b.dataset.date === state.date) return;
     const date = b.dataset.date;
     state.date = date;
+    state.animBoard = true;
     loadSeq++;
     const pending = api('/api/admin/day?date=' + date).catch((err) => { toast(err.message, 'error'); return null; });
     slidePill($('#days'), $('#days .pb-item.on'), b, async () => {
@@ -1352,6 +1590,7 @@
     if (!b || b.dataset.view === state.view || !state.data) return;
     slidePill($('#views'), $('#views .pb-item.on'), b, () => {
       state.view = b.dataset.view;
+      state.animBoard = true;
       localStorage.setItem('agenda.view', state.view);
       renderViews();
       renderBoard();
@@ -1373,10 +1612,13 @@
   });
 
   setInterval(() => tick(), 1000);
-  setInterval(() => { if (!document.hidden && !state.drag && UI.openCount === 0 && state.section !== 'appt') load({ silent: true }); }, 30000);
+  // Con avisos activados también revisa en segundo plano (para avisar de reservas nuevas)
+  setInterval(() => { if ((!document.hidden || UI.notifyOn()) && !state.drag && UI.openCount === 0 && state.section !== 'appt') load({ silent: true }); }, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.section !== 'appt') load({ silent: true }); });
 
+  $('#fab').classList.add('hide');
   renderAgendaHead();
   renderViews();
+  renderOnly();
   load();
 })();

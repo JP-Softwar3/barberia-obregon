@@ -45,6 +45,16 @@
     link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
     'calendar-plus':'<path d="M21 13V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8"/><path d="M3 10h18"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M19 16v6"/><path d="M16 19h6"/>',
+    share: '<path d="M12 2v13"/><path d="m16 6-4-4-4 4"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>',
+    'plus-square': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/>',
+    'more-v': '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+    eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    smartphone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+    image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+    'user-x': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5"/><path d="m22 8-5 5"/>',
+    'check-circle': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
   };
   const icon = (name, size = 18) =>
     `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
@@ -327,9 +337,66 @@
     return 'https://wa.me/' + (d.length === 10 ? (cc || '52') + d : d);
   };
 
+  // ---------- App instalable (iPhone y Android) ----------
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let installEvt = null;
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+  addEventListener('appinstalled', () => { installEvt = null; toast('App instalada en tu pantalla de inicio'); });
+  const swUrl = document.querySelector('meta[name="sw"]')?.content;
+  if (swUrl && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    addEventListener('load', () => navigator.serviceWorker.register(swUrl).catch(() => { /* sin app instalable */ }));
+  }
+  /** Android abre el aviso del sistema; en iPhone se explican los 2 pasos de Safari. */
+  async function install() {
+    if (standalone()) { toast('Ya la estás usando como app.', 'info'); return; }
+    if (installEvt) {
+      const e = installEvt;
+      installEvt = null;
+      e.prompt();
+      try { await e.userChoice; } catch { /* cerrado */ }
+      return;
+    }
+    const ios = isIOS();
+    const step = (n, html) => `<li><span class="n">${n}</span><span>${html}</span></li>`;
+    overlay({
+      title: 'Instalar como app',
+      className: 'install-modal',
+      body: `<p class="muted" style="margin:0 0 14px">Queda en tu pantalla de inicio y se abre como cualquier app.</p>
+        <ol class="install-steps">${ios
+          ? step(1, `Toca <b>Compartir</b> ${icon('share', 16)} en la barra de Safari.`) + step(2, `Elige <b>Agregar a inicio</b> ${icon('plus-square', 16)}.`) + step(3, 'Toca <b>Agregar</b>. Listo.')
+          : step(1, `Abre el menú del navegador ${icon('more-v', 16)}.`) + step(2, 'Elige <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.') + step(3, 'Confirma con <b>Instalar</b>.')}</ol>
+        ${ios ? '<p class="field-note" style="margin-top:12px">En iPhone hay que abrir la página en Safari.</p>' : ''}`,
+      footer: '<span class="spacer"></span><button class="btn btn-primary" data-close>Entendido</button>',
+    });
+  }
+
+  // ---------- Avisos del sistema (notificaciones) ----------
+  const NOTIFY_KEY = 'agenda.notify';
+  const notifySupported = () => 'Notification' in window;
+  const notifyOn = () => notifySupported() && Notification.permission === 'granted' && localStorage.getItem(NOTIFY_KEY) === '1';
+  async function notify(title, body, tag) {
+    if (!notifyOn()) return false;
+    const opts = { body, tag, renotify: !!tag, icon: document.querySelector('link[rel="apple-touch-icon"]')?.href, data: { url: location.href } };
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (reg) { await reg.showNotification(title, opts); return true; }
+    } catch { /* se intenta directo */ }
+    try { new Notification(title, opts); return true; } catch { return false; }
+  }
+
+  // ---------- Botón de WhatsApp (el mismo en todo el sistema) ----------
+  const WA = '<svg class="wa-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.47-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.14.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.92-2.2-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.07c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.7.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2-1.41.25-.7.25-1.29.18-1.41-.08-.13-.28-.2-.57-.35M12.05 21.79h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.86 9.86 0 0 1-1.51-5.26c0-5.45 4.44-9.88 9.89-9.88a9.82 9.82 0 0 1 6.99 2.9 9.82 9.82 0 0 1 2.89 6.99c0 5.45-4.44 9.88-9.88 9.88m8.41-18.3A11.82 11.82 0 0 0 12.05 0C5.5 0 .16 5.34.16 11.89c0 2.1.55 4.14 1.59 5.95L.06 24l6.3-1.65a11.88 11.88 0 0 0 5.68 1.45h.01c6.55 0 11.89-5.34 11.89-11.89a11.82 11.82 0 0 0-3.48-8.41z"/></svg>';
+  // Negro en el panel; cls = 'btn-wa' (verde, citas del cliente) o '' (blanco)
+  const waBtn = (href, label = 'Enviar WhatsApp', attrs = '', cls = 'btn-primary') =>
+    `<a class="btn ${cls}" href="${esc(href)}" target="_blank" rel="noopener" ${attrs}>${WA} ${esc(label)}</a>`;
+
   window.UI = {
+    WA, waBtn,
     icon, api, esc, pad, hm, toMin, label12, hourLabel, parseDate, fmtDate, addDays, longDate, cap,
     toast, overlay, confirmDialog, avatar, waLink, slidePill, enhanceSelects, enhanceSelect, enhanceCombo, closeDD, BASE, CSRF,
     get openCount() { return openCount; },
+    app: { install, standalone, isIOS, get canPrompt() { return !!installEvt; } },
+    notify, notifyOn, notifySupported, NOTIFY_KEY,
   };
 })();
