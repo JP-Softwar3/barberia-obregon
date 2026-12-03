@@ -459,35 +459,27 @@
     }
   }
 
-  // ---------- Cita agendada ----------
+  // ---------- Cita agendada: centrada, sólo WhatsApp y Volver al inicio ----------
   function renderDone(el) {
     const r = result;
     const num = r.barber?.whatsapp || B.whatsapp;
     const start = r.time_label.split(' – ')[0];
     const text = `Hola, soy ${me.name || ''}. Agendé ${r.service_label.toLowerCase()}${r.barber ? ' con ' + r.barber.name : ''} el ${r.date_label} a las ${start}.`;
-    el.innerHTML = `
-      <div class="done compact">
-        <svg class="check-anim" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="42"/><path d="M27 43l10 10 20-21"/></svg>
-        <h2>Cita Agendada</h2>
-        <p>Tu cita se ha registrado${r.pending ? ' y te asignaremos barbero' : ''}. Te escribiremos para confirmar tu asistencia al <span class="nowrap">${esc(phoneFmt(r.phone))}</span>.</p>
-      </div>
-      <div class="cpad stack" style="padding-top:4px">
-        <dl class="sum">
-          <div><dt>Barbero</dt><dd>${esc(r.barber?.name || 'Por asignar')}</dd></div>
-          <div><dt>Servicio</dt><dd>${esc(r.service_label)} · ${r.duration} min</dd></div>
-          <div><dt>Fecha</dt><dd>${esc(cap(r.date_label))}</dd></div>
-          <div><dt>Hora</dt><dd class="tnum">${esc(r.time_label)}</dd></div>
-        </dl>
+    el.innerHTML = `<div class="cfin">
+      <svg class="check-anim" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="42"/><path d="M27 43l10 10 20-21"/></svg>
+      <h2>Cita Agendada</h2>
+      <p class="cfin-p">Tu cita se ha registrado${r.pending ? ' y te asignaremos barbero' : ''}. Te escribiremos para confirmar tu asistencia al <span class="nowrap">${esc(phoneFmt(r.phone))}</span>.</p>
+      <dl class="sum">
+        <div><dt>Barbero</dt><dd>${esc(r.barber?.name || 'Por asignar')}</dd></div>
+        <div><dt>Servicio</dt><dd>${esc(r.service_label)} · ${r.duration} min</dd></div>
+        <div><dt>Fecha</dt><dd>${esc(cap(r.date_label))}</dd></div>
+        <div><dt>Hora</dt><dd class="tnum">${esc(r.time_label)}</dd></div>
+      </dl>
+      <div class="cfin-btns">
         ${num ? `<a class="btn btn-wa btn-xl btn-block" href="${esc(waHref(num, text))}" target="_blank" rel="noopener">${WA} Avisar por WhatsApp</a>` : ''}
-        <div class="row2">
-          <button class="btn btn-xl" type="button" data-dayr>${icon('timeline')} Agenda del día</button>
-          <button class="btn btn-xl" type="button" data-cita="${esc(r.code)}">${icon('calendar')} Mi cita</button>
-        </div>
         <button class="btn btn-primary btn-xl btn-block" type="button" data-go="home">Volver al inicio</button>
-        <button class="clink center" type="button" data-go="book" data-new>Agendar otra cita</button>
-      </div>`;
+      </div></div>`;
   }
-
   // ---------- Consultar cita: escribe su celular y va directo a su cita ----------
   let lookupPhone = '';
   function renderLookup(el) {
@@ -531,44 +523,41 @@
     } catch (err) { box.innerHTML = `<p class="lk-msg">${esc(err.message)}</p>`; }
     finally { if (btn.isConnected) btn.disabled = false; }
   }
-  // ---------- Mi cita ----------
+  // ---------- Mi cita: pantalla completa y centrada, como "Cita Agendada" ----------
   async function renderCita(el) {
     const code = citaCode;
-    el.innerHTML = `${topbar('Mi cita', '', 'chevron-left')}<div class="cpad" data-cbody><div class="skel" style="height:96px"></div><div class="skel" style="height:180px;margin-top:12px"></div></div>`;
+    const back = `<button class="icon-btn cfin-back" type="button" data-back aria-label="Regresar">${icon('arrow-left', 20)}</button>`;
+    el.innerHTML = `${back}<div class="cfin" data-cbody><div class="skel" style="height:64px;width:64px;border-radius:50%"></div><div class="skel" style="height:180px;width:100%"></div></div>`;
     let r;
     try { r = await api('/api/cita-info?c=' + encodeURIComponent(code)); } catch (err) {
       if (cur !== 'cita') return;
       safe(() => localStorage.setItem(STORE_CITAS, JSON.stringify(myCitas().filter((c) => c.code !== code))));
-      $('[data-cbody]').innerHTML = `<div class="empty">${icon('calendar', 30)}<h3>No encontramos esa cita</h3><p>${esc(err.message)}</p>
-        <button class="btn btn-primary btn-xl" type="button" data-go="book" data-new>Agendar una cita</button></div>`;
+      $('[data-cbody]').innerHTML = `<span class="cfin-ic">${icon('calendar', 28)}</span><h2>No encontramos esa cita</h2><p class="cfin-p">${esc(err.message)}</p>
+        <div class="cfin-btns"><button class="btn btn-primary btn-xl btn-block" type="button" data-go="book" data-new>Agendar una cita</button></div>`;
       return;
     }
     if (cur !== 'cita' || citaCode !== code) return;
     const a = r.appt, b = r.barber;
-    $('[data-sub]').textContent = cap(r.date_label);
     const st = a.status === 'confirmada' ? (a.confirmed ? ['Confirmada', 'ok'] : ['Agendada', 'dark']) : { completada: ['Corte terminado', 'ok'], no_asistio: ['No asistió', 'off'], cancelada: ['Cancelada', 'off'] }[a.status];
     const num = b?.whatsapp || B.whatsapp;
-    $('[data-cbody]').innerHTML = `<div class="enter">
-      <div class="mc-head"><span class="ph md mc-ic">${icon('scissors', 22)}</span>
-        <div class="t"><b>${esc(b?.name || 'Barbero por asignar')}</b><small>${esc(a.service_label)} · ${a.duration} min</small></div>
-        <span class="mc-st ${st[1]}">${st[0]}</span></div>
-      <div class="mc-when"><b class="tnum">${esc(label12(a.start_min))}</b><span>${esc(cap(r.date_label))}</span></div>
+    $('[data-cbody]').innerHTML = `
+      <span class="cfin-ic">${icon('scissors', 28)}</span>
+      <h2>Tu cita</h2>
+      ${st[0] === 'Agendada' ? '' : `<span class="mc-st ${st[1]}">${st[0]}</span>`}
       <dl class="sum">
+        <div><dt>Barbero</dt><dd>${esc(b?.name || 'Por asignar')}</dd></div>
+        <div><dt>Servicio</dt><dd>${esc(a.service_label)} · ${a.duration} min</dd></div>
+        <div><dt>Fecha</dt><dd>${esc(cap(r.date_label))}</dd></div>
         <div><dt>Hora</dt><dd class="tnum">${esc(r.time_label)}</dd></div>
         <div><dt>A nombre</dt><dd>${esc(a.name)}</dd></div>
       </dl>
-      <div class="stack" style="margin-top:14px">
-        <div class="row2">
-          <button class="btn btn-xl" type="button" data-dayc>${icon('timeline')} Agenda del día</button>
-          <a class="btn btn-xl" href="${esc(mapsHref())}" target="_blank" rel="noopener">${icon('map-pin')} Cómo llegar</a>
-        </div>
+      <div class="cfin-btns">
         ${num ? `<a class="btn btn-wa btn-xl btn-block" href="${esc(waHref(num, `Hola, tengo una cita el ${r.date_label} a las ${label12(a.start_min)}.`))}" target="_blank" rel="noopener">${WA} Enviar WhatsApp</a>` : ''}
         ${r.canCancel ? `<button class="btn btn-xl btn-block" type="button" data-resched>${icon('calendar')} Cambiar fecha u hora</button>` : ''}
         ${r.canCancel ? `<button class="btn btn-danger btn-xl btn-block" type="button" data-cancel>${icon('ban')} Cancelar mi cita</button>` : ''}
-      </div></div>`;
+      </div>`;
     el._cita = r;
   }
-
   // ---------- Agenda del día (como la ve el barbero, sin nombres de clientes) ----------
   const PPM = 3; // px por minuto: un bloque de 30 min mide 90 px
   const legend = (mine, preview) => `<div class="dv-legend"><span><i class="lg-busy"></i>Ocupado</span>${mine ? `<span><i class="lg-mine"></i>${preview ? 'Tu horario' : 'Tu cita'}</span>` : ''}<span><i class="lg-off"></i>Descanso</span><span><i class="lg-free"></i>Libre</span></div>`;

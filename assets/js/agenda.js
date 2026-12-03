@@ -165,7 +165,7 @@
     const ua = $('#boxUnassigned');
     ua.hidden = !ib.unassigned.length;
     ua.innerHTML = `<h3>Por asignar <span class="count">${ib.unassigned.length}</span></h3>
-      <div class="sub">Eligieron "cualquier barbero". Tócala para asignarle barbero.</div>
+      <div class="sub">Eligieron "cualquier barbero". Toca para asignar barbero.</div>
       <ul class="ibx">${ib.unassigned.map((a) => `<li class="ibx-item">
         <div class="ibx-top" data-open="${a.id}">${tmBox(a)}
           <span class="t"><b>${esc(a.name)}</b><small>Duración · ${a.duration} min</small></span>${icon('chevron-right', 16)}
@@ -190,7 +190,9 @@
           </div></li>`;
       }).join('')}</ul>`;
     // 3. Quién sigue (hoy, después de la próxima)
-    const after = ib.next.slice(1);
+    // La próxima es la que aún no empieza (no la que está en curso)
+    const upcoming = ib.next.filter((a) => minsLeft(a) > 0);
+    const after = upcoming.slice(1);
     $('#boxNext').hidden = !after.length;
     $('#boxNext').innerHTML = `<h3>Quién sigue<span class="grow"></span></h3><div class="sub">Hoy, después de la próxima</div>
       ${after.length ? `<ul class="nextlist">${after.map((a) => {
@@ -203,7 +205,7 @@
       }).join('')}</ul>` : ''}`;
 
     // Próxima cita (grande) y números del día
-    const nx = ib.next[0];
+    const nx = upcoming[0];
     const inTxt = (m) => (m <= 0 ? 'en curso' : m >= 60 ? `en ${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}` : `en ${m} min`);
     $('#nextCard').innerHTML = nx
       ? `<button class="next-card" type="button" data-open="${nx.id}"><small>Próxima cita · ${inTxt(minsLeft(nx))}</small>
@@ -232,7 +234,7 @@
     });
     $('#perBarber').innerHTML = `<h3>Citas por barbero</h3>${isToday ? '' : `<div class="sub">${esc(UI.cap(longDate(d.date)))}</div>`}
       ${rows.length ? `<ul class="room">${rows.map(({ r, count, pct }) => `<li data-who="${r.id}">${avatar(r)}<div class="t">
-        <div class="tr"><b>${esc(r.name)}</b><small>${count} ${count === 1 ? 'cita' : 'citas'} · ${pct}%</small></div>
+        <div class="tr"><b>${esc(r.name)}</b><small>${count} ${count === 1 ? 'cita' : 'citas'}</small></div>
         <span class="bar"><b style="width:${pct}%"></b></span></div></li>`).join('')}</ul>` : '<p class="nx-empty">Nadie trabaja este día.</p>'}`;
 
     const badge = $('#navBadge');
@@ -417,56 +419,33 @@
     return out;
   }
 
+  /** Lista: sólo quién sigue (cliente y barbero). Lo demás (libres, descansos) está en la Línea. */
   function renderList() {
     const d = state.data;
     const box = $('#alist');
     if (!d.rows.length) { box.innerHTML = emptyBarbers(); return; }
     const n = nowInfo();
-    const single = state.filter !== 'all' ? rowById(state.filter) || barberById(state.filter) : null;
-    // En la lista no van las citas por asignar (confunden al barbero): hay un botón que lleva a ellas
-    const items = visibleAppts().filter((a) => a.barber_id !== 0).map((a) => ({ t: a.start_min, a }));
+    const items = visibleAppts().filter((a) => a.kind === 'cita' && a.barber_id !== 0 && a.status !== 'cancelada');
     const anim = takeAnim();
-    if (single) freeGaps(single).forEach(([s, e]) => items.push({ t: s, gap: [s, e], b: single }));
-    items.sort((x, y) => x.t - y.t || (x.gap ? 1 : -1));
     if (!items.length) {
-      box.innerHTML = `<div class="empty ${anim}">${icon('calendar', 30)}<h3>${state.only ? 'Sin citas confirmadas este día' : 'Sin citas este día'}</h3>
-        <p>${single ? `${esc(single.name)} ${single.window ? 'no tiene citas todavía' : 'descansa este día'}.` : 'Toca + para agendar.'}</p></div>`;
+      box.innerHTML = `<div class="empty ${anim}">${icon('calendar', 30)}<h3>${state.only ? 'Sin citas confirmadas este día' : 'Sin citas este día'}</h3><p>Toca + para agendar.</p></div>`;
       return;
     }
     const isToday = d.date === n.date;
     let nowPlaced = !isToday;
     let html = '';
     const nowRow = () => `<div class="al-now" id="alNow"><span>${s12(Math.floor(n.min))}</span><i></i></div>`;
-    for (const it of items) {
-      if (!nowPlaced && it.t > n.min) { html += nowRow(); nowPlaced = true; }
-      if (it.gap) {
-        const [s, e] = it.gap;
-        html += `<div class="al-row"><div class="al-time"><b>${s12(s)}</b><span>${ampm(s)}</span></div>
-          <button class="al-card free" type="button" data-gap="${s}" data-barber="${it.b.id}">
-            <span class="ic">${icon('plus', 14)}</span><span>Libre hasta ${label12(e)}</span><span class="go">Agendar</span></button></div>`;
-        continue;
-      }
-      const a = it.a;
-      const b = a.barber_id === 0 ? PENDING : barberById(a.barber_id) || PENDING;
-      const live = isToday && a.status === 'confirmada' && a.kind === 'cita' && a.barber_id !== 0 && n.min >= a.start_min && n.min < a.end_min;
-      const cls = ['al-card', 'k-' + a.kind, 's-' + a.status, a.barber_id === 0 ? 'is-pending' : '', live ? 'is-live' : ''].join(' ');
-      const title = a.kind === 'bloqueo' ? a.notes || 'Horario bloqueado' : a.name;
-      const sub = `${a.kind === 'cita' && a.service ? svcLabel(a.service) + ' · ' : ''}${s12(a.start_min)}–${s12(a.end_min)} · ${a.duration} min${a.kind === 'cita' && a.notes ? ' · ' + a.notes : ''}`;
-      const badge = a.barber_id === 0 ? '<span class="badge line">Por asignar</span>'
-        : a.status === 'no_asistio' ? '<span class="badge danger">No vino</span>'
-        : live ? '<span class="badge" style="background:rgba(255,255,255,.14);color:#fff">En curso</span>'
-        : a.kind === 'cita' && a.status === 'confirmada' && !a.confirmed ? '<span class="tag warn">Sin confirmar</span>' : '';
+    for (const a of items) {
+      if (!nowPlaced && a.start_min > n.min) { html += nowRow(); nowPlaced = true; }
+      const b = barberById(a.barber_id) || PENDING;
+      const live = isToday && a.status === 'confirmada' && n.min >= a.start_min && n.min < a.end_min;
       html += `<div class="al-row"><div class="al-time"><b>${s12(a.start_min)}</b><span>${ampm(a.start_min)}</span></div>
-        <button class="${cls}" type="button" data-id="${a.id}">
-          <span class="ic">${icon(apptIcon(a), 15)}</span>
-          <span class="t"><b>${esc(title)}</b><small>${esc(sub)}</small>
-            ${state.filter === 'all' || a.barber_id === 0 ? `<span class="who">${a.barber_id === 0 ? icon('shuffle', 13) : avatar(b, 'xs')}${esc(b.name)}</span>` : ''}</span>
-          <span class="end">${badge}</span></button></div>`;
+        <button class="al-card al-simple s-${a.status} ${live ? 'is-live' : ''}" type="button" data-id="${a.id}">
+          <span class="t"><b>${esc(a.name)}</b><small>Barbero: ${esc(b.name)}</small></span></button></div>`;
     }
     if (!nowPlaced) html += nowRow();
     box.innerHTML = `<div class="${anim}">${html}</div>`;
-  }
-  $('#alist').addEventListener('click', (e) => {
+  }  $('#alist').addEventListener('click', (e) => {
     if (e.target.closest('[data-act="add-barber"]')) return openBarbers({ create: true });
     const gap = e.target.closest('[data-gap]');
     if (gap) return openAppt(null, { barber_id: +gap.dataset.barber, start_min: +gap.dataset.gap });
@@ -1301,7 +1280,7 @@
       <div class="card panel form">
         <div class="section-t">Cualquier barbero</div>
         <label class="switch"><input type="checkbox" name="allow_any" value="1" ${s.allow_any === '1' ? 'checked' : ''}><i></i>El cliente puede elegir "Cualquier barbero"</label>
-        <div class="field"><span class="lbl-help">Cuando lo elige <button type="button" class="help-q" data-help aria-label="¿Qué significa?" aria-expanded="false">?</button></span>
+        <div class="field"><span class="lbl-help">Cuando lo elige <button type="button" class="help-q" data-help aria-label="¿Qué significa?" aria-expanded="false"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></button></span>
           <div class="help-pop" data-helppop hidden><p><b>Asignarla sola:</b> la cita se le da al barbero que esté libre a esa hora (el que tenga menos citas).</p><p><b>Dejarla por asignar:</b> la cita queda en "Por asignar" y tú eliges qué barbero la atiende.</p></div>
           <select name="any_mode">${opt('auto', s.any_mode === 'manual' ? 'manual' : 'auto', 'Asignarla sola')}${opt('manual', s.any_mode, 'Dejarla por asignar')}</select></div>
       </div>

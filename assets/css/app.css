@@ -713,7 +713,7 @@ body.in-agenda { overflow: hidden; }
 .inbox-card .sub { color: var(--muted); font-size: 12px; }
 .ibx { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
 .ibx-item { padding: 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: #fff; }
-.ibx-item.urgent { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+
 .ibx-top { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .ibx-top .tm { flex: none; text-align: center; width: 54px; padding: 6px 0; border-radius: var(--r-xs); background: var(--bg); font-variant-numeric: tabular-nums; }
 .ibx-top .tm b { display: block; font-size: 14px; line-height: 1.1; }
@@ -1238,3 +1238,18 @@ body[data-s="lookup"] .capp { padding-bottom: 0; }
 .grid-3 .dd.combo .dd-btn { padding: 0 6px; gap: 2px; }
 .grid-3 .dd.combo .dd-unit { font-size: 11.5px; }
 .grid-3 .dd.combo .dd-btn .ico { width: 14px; height: 14px; }
+/* Cita Agendada y Mi cita: centradas en la pantalla, con aire a los lados */
+.cfin { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 100vh; min-height: 100dvh; padding: 40px 28px calc(28px + env(safe-area-inset-bottom)); text-align: center; animation: enter .35s var(--ease); }
+.cfin h2 { margin: 2px 0 0; font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+.cfin-p { margin: -4px 0 4px; max-width: 320px; color: var(--text-2); font-size: 14px; line-height: 1.5; }
+.cfin .sum { width: 100%; text-align: left; }
+.cfin-btns { display: grid; gap: 10px; width: 100%; margin-top: 6px; }
+.cfin-ic { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--text); color: #fff; }
+.cfin .mc-st { margin-top: -6px; }
+.cfin-back { position: absolute; z-index: 5; top: calc(10px + env(safe-area-inset-top)); left: 10px; width: 42px; height: 42px; color: var(--text); }
+.capp { position: relative; }
+/* Lista de la Agenda: sólo cliente y barbero */
+.al-card.al-simple { min-height: 54px; padding: 10px 14px; }
+.al-simple .t b { font-size: 14.5px; }
+.al-simple .t small { display: block; margin-top: 1px; color: var(--text-2); font-size: 12.5px; }
+.help-q svg { display: block; }
