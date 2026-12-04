@@ -48,6 +48,9 @@
     share: '<path d="M12 2v13"/><path d="m16 6-4-4-4 4"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>',
     'plus-square': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/>',
     'more-v': '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+    'more-h': '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+    menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+    'toggle-on': '<rect width="20" height="12" x="2" y="6" rx="6"/><circle cx="16" cy="12" r="2.5" fill="currentColor"/>',
     eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
@@ -369,34 +372,97 @@
   // ---------- App instalable (iPhone y Android) ----------
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  let installEvt = null;
-  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
-  addEventListener('appinstalled', () => { installEvt = null; toast('App instalada en tu pantalla de inicio'); });
+  // El permiso de instalar (Android/Chrome) llega una sola vez al abrir la página: supabase-api.js
+  // lo atrapa desde el <head> (window.__bip) por si este archivo carga después
+  let installEvt = window.__bip || null;
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = window.__bip = e; });
+  addEventListener('appinstalled', () => { installEvt = window.__bip = null; toast('App instalada en tu pantalla de inicio'); });
   const swUrl = document.querySelector('meta[name="sw"]')?.content;
   if (swUrl && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    addEventListener('load', () => navigator.serviceWorker.register(swUrl).catch(() => { /* sin app instalable */ }));
+    const reg = () => navigator.serviceWorker.register(swUrl).catch(() => { /* sin app instalable */ });
+    // Si la página ya terminó de cargar (este archivo llegó después), se registra de una vez
+    if (document.readyState === 'complete') reg(); else addEventListener('load', reg);
   }
-  /** Android abre el aviso del sistema; en iPhone se explican los 2 pasos de Safari. */
+  const UA = navigator.userAgent;
+  const isAndroid = () => /android/i.test(UA);
+  /** Versión de iOS: Safari 26 dice "Version/26" (iOS 26 congela "OS 18_6" en el agente). */
+  const iosVersion = () => +(UA.match(/Version\/(\d+)/)?.[1] || UA.match(/OS (\d+)_\d/)?.[1] || 0);
+  const iosBrowser = () => (/FBAN|FBAV|Instagram|Line\/|TikTok|Snapchat|GSA\/|LinkedInApp|Pinterest/i.test(UA) ? 'inapp'
+    : /CriOS/.test(UA) ? 'chrome' : /FxiOS/.test(UA) ? 'firefox' : /EdgiOS/.test(UA) ? 'edge' : 'safari');
+  const waitInstallEvt = (ms) => new Promise((res) => {
+    if (installEvt) { res(installEvt); return; }
+    const on = (e) => { clearTimeout(t); res(e); };
+    const t = setTimeout(() => { removeEventListener('beforeinstallprompt', on); res(null); }, ms);
+    addEventListener('beforeinstallprompt', on, { once: true });
+  });
+  /**
+   * Un solo botón "Instalar app":
+   * Android (y Chrome/Edge de computadora): se instala de una con el aviso del sistema.
+   * iPhone/iPad: Apple no deja instalar con un botón; se muestran los pasos exactos para su Safari.
+   */
   async function install() {
     if (standalone()) { toast('Ya la estás usando como app.', 'info'); return; }
-    if (installEvt) {
-      const e = installEvt;
-      installEvt = null;
-      e.prompt();
-      try { await e.userChoice; } catch { /* cerrado */ }
+    const ios = isIOS();
+    // Android: si el permiso aún no llega (primera visita), se espera un momento
+    if (!ios && !installEvt && isAndroid()) toast('Preparando la instalación…', 'info', 2500);
+    const e = ios ? null : installEvt || (await waitInstallEvt(isAndroid() ? 2500 : 600));
+    if (e) {
+      installEvt = window.__bip = null;
+      try {
+        await e.prompt();
+        const r = await e.userChoice;
+        if (r?.outcome === 'accepted') toast('Instalando… aparecerá en tu pantalla de inicio');
+      } catch { /* cerrado */ }
       return;
     }
-    const ios = isIOS();
     const step = (n, html) => `<li><span class="n">${n}</span><span>${html}</span></li>`;
-    overlay({
-      title: 'Instalar como app',
+    const ic = (n) => `<span class="key">${icon(n, 15)}</span>`;
+    const name = esc(document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content || document.title);
+    let title = 'Instalar la app', intro = 'Queda en tu pantalla de inicio y se abre como cualquier app.', steps = '', note = '', extra = '';
+    if (ios) {
+      const v = iosVersion(), b = iosBrowser(), ipad = /ipad/i.test(UA) || navigator.maxTouchPoints > 1 && !/iphone/i.test(UA);
+      if (b === 'inapp') {
+        title = 'Ábrela en Safari';
+        intro = 'Estás viendo la página dentro de otra app (Instagram, Facebook…). Desde ahí iPhone no deja instalarla.';
+        steps = step(1, `Toca ${ic('more-h')} o ${ic('share')} en esta app.`) + step(2, 'Elige <b>Abrir en Safari</b> (o <b>Abrir en el navegador</b>).') + step(3, 'Ya en Safari, toca otra vez <b>Instalar app</b>.');
+        extra = '<button class="btn btn-block" type="button" data-copylink style="margin-top:14px">Copiar enlace para pegarlo en Safari</button>';
+      } else if (b === 'safari' && v >= 26) {
+        steps = step(1, `Toca ${ic('more-h')} <b>Más</b>, junto a la barra de dirección${ipad ? ' (arriba)' : ' (abajo a la derecha)'}.`)
+          + step(2, `Toca ${ic('share')} <b>Compartir</b>.`)
+          + step(3, `Desliza hacia arriba y toca ${ic('plus-square')} <b>Agregar a inicio</b>.`)
+          + step(4, `Deja activado ${ic('toggle-on')} <b>Abrir como app web</b> y toca <b>Agregar</b> (arriba a la derecha).`);
+        note = `Si ves el botón ${ic('share')} directamente en la barra, tócalo y sigue desde el paso 3.`;
+      } else if (b === 'safari') {
+        steps = step(1, `Toca ${ic('share')} <b>Compartir</b> en la barra de Safari${ipad ? ' (arriba a la derecha)' : ' (abajo, al centro)'}.`)
+          + step(2, `Desliza hacia arriba y toca ${ic('plus-square')} <b>Agregar a inicio</b>.`)
+          + step(3, 'Toca <b>Agregar</b> (arriba a la derecha).');
+        note = 'Si no ves la barra de abajo, toca una vez la parte de abajo de la pantalla para que aparezca.';
+      } else {
+        // Chrome, Edge o Firefox en iPhone (iOS 16.4 o más nuevo)
+        steps = step(1, `Toca ${ic('share')} <b>Compartir</b> junto a la dirección (arriba a la derecha).`)
+          + step(2, `Desliza hacia arriba y toca ${ic('plus-square')} <b>Agregar a inicio</b>${b === 'chrome' ? ' (si no aparece, toca <b>Ver más</b>)' : ''}.`)
+          + step(3, 'Toca <b>Agregar</b> (arriba a la derecha).');
+        note = 'Si no aparece la opción, abre esta página en Safari y toca otra vez Instalar app.';
+      }
+      note = `${note ? note + ' ' : ''}Aparecerá en tu pantalla de inicio como <b>${name}</b>.`;
+    } else if (/SamsungBrowser/i.test(UA)) {
+      steps = step(1, `Toca ${ic('menu')} el menú (abajo a la derecha).`) + step(2, 'Toca <b>Agregar página a</b>.') + step(3, 'Elige <b>Pantalla de inicio</b> y confirma con <b>Agregar</b>.');
+    } else if (/firefox/i.test(UA)) {
+      steps = step(1, `Toca ${ic('more-v')} el menú.`) + step(2, 'Toca <b>Instalar</b> o <b>Agregar a pantalla de inicio</b>.') + step(3, 'Confirma con <b>Agregar</b>.');
+    } else {
+      steps = step(1, `Toca ${ic('more-v')} el menú del navegador (arriba a la derecha).`) + step(2, 'Toca <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.') + step(3, 'Confirma con <b>Instalar</b>.');
+      note = `Si ya la instalaste, búscala en tus apps como <b>${name}</b>.`;
+    }
+    const m = overlay({
+      title,
+      drawer: false,
       className: 'install-modal',
-      body: `<p class="muted" style="margin:0 0 14px">Queda en tu pantalla de inicio y se abre como cualquier app.</p>
-        <ol class="install-steps">${ios
-          ? step(1, `Toca <b>Compartir</b> ${icon('share', 16)} en la barra de Safari.`) + step(2, `Elige <b>Agregar a inicio</b> ${icon('plus-square', 16)}.`) + step(3, 'Toca <b>Agregar</b>. Listo.')
-          : step(1, `Abre el menú del navegador ${icon('more-v', 16)}.`) + step(2, 'Elige <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.') + step(3, 'Confirma con <b>Instalar</b>.')}</ol>
-        ${ios ? '<p class="field-note" style="margin-top:12px">En iPhone hay que abrir la página en Safari.</p>' : ''}`,
+      body: `<p class="muted" style="margin:0 0 16px">${intro}</p><ol class="install-steps">${steps}</ol>
+        ${note ? `<p class="field-note install-note">${note}</p>` : ''}${extra}`,
       footer: '<span class="spacer"></span><button class="btn btn-primary" data-close>Entendido</button>',
+    });
+    m.el.querySelector('[data-copylink]')?.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(location.href.split('#')[0]); toast('Enlace copiado. Pégalo en Safari.'); } catch { toast(location.href.split('#')[0], 'info', 8000); }
     });
   }
 

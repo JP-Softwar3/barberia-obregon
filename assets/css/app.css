@@ -1324,3 +1324,11 @@ body.page-white .sb-screen { background: #fff; }
 .svc-page .svc-add { margin-top: 2px; }
 .svc-page .sec-title p { margin: 2px 0 0; }
 @media (min-width: 900px) { .svc-page #svcBody { max-width: 720px; } }
+
+/* Pasos para instalar: el ícono de cada botón tal como se ve en el teléfono */
+.install-steps li { align-items: flex-start; line-height: 1.5; }
+.install-steps li > span:last-child { padding-top: 2px; }
+.install-steps .key { display: inline-grid; place-items: center; width: 26px; height: 24px; margin: 0 2px; border: 1px solid var(--border); border-radius: 7px; background: #fff; color: #0a84ff; vertical-align: -6px; }
+.install-steps .key .ico { margin: 0; vertical-align: 0; }
+.install-note { margin-top: 14px; line-height: 1.55; }
+.install-note .key { display: inline-grid; place-items: center; width: 24px; height: 22px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: #0a84ff; vertical-align: -6px; }

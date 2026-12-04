@@ -36,6 +36,9 @@
     if (!r.ok || d.ok === false) throw Object.assign(new Error(d.error || 'No se pudo conectar. Revisa tu internet.'), { status: r.status });
     return d;
   }
+  // Android/Chrome avisa una sola vez que la app se puede instalar: se guarda para el botón "Instalar app"
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__bip = e; });
+
   // Los datos se piden desde el <head>, mientras el teléfono descarga estilos y scripts
   const KIND = window.SB_KIND || '';
   let early = KIND === 'book' || (KIND === 'agenda' && getSession()) ? callJson('boot/' + KIND) : null;
