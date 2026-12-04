@@ -54,7 +54,6 @@
   };
 
   // ---------- Pantallas de carga, error, crear administrador y entrar ----------
-  const SCISSORS = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg>';
   function screen(html) {
     let el = document.getElementById('sbScreen');
     if (!el) { el = document.createElement('div'); el.id = 'sbScreen'; el.className = 'sb-screen'; document.body.appendChild(el); }
@@ -93,7 +92,7 @@
     });
   }
   const loginForm = (msg = '') => form(`<form class="sb-card" novalidate autocomplete="on">
-      <span class="sb-mark">${SCISSORS}</span>
+      <img class="sb-mark" src="assets/img/logo.svg" alt="">
       <h1>Panel de la barbería</h1>
       <p class="sb-sub">Entra con tu usuario y contraseña.</p>
       ${field('username', 'Usuario', 'text', `autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(lastUser())}"`)}
@@ -106,7 +105,7 @@
     return callJson('auth/login', { username: f.username.value.trim(), password: f.password.value });
   });
   const setupForm = () => form(`<form class="sb-card" novalidate>
-      <span class="sb-mark">${SCISSORS}</span>
+      <img class="sb-mark" src="assets/img/logo.svg" alt="">
       <h1>Crea tu acceso</h1>
       <p class="sb-sub">Es la primera vez que se abre el panel. Elige el usuario y la contraseña del administrador.</p>
       ${field('name', 'Tu nombre', 'text', 'autocomplete="name" maxlength="100"')}
