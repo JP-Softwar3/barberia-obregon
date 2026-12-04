@@ -1399,7 +1399,6 @@
     $('[data-back]', $('#svcHead')).addEventListener('click', back);
     const page = $('#svcBody');
     page.innerHTML = `<div class="enter">
-      <p class="field-note svc-intro">Tiempos generales de cada servicio. Corte, barba y cejas también se ajustan por barbero en <button class="mini-link" type="button" data-team>Barberos</button>. Los clientes no ven los minutos.</p>
       <div class="svc-ed" data-rows></div>
       <button class="btn btn-block svc-add" type="button" data-add>${icon('plus', 15)} Agregar servicio</button>
       <div class="panel-foot">
@@ -1409,7 +1408,6 @@
       </div></div>`;
     const m = { el: page };
     $('[data-cancel]', page).addEventListener('click', back);
-    $('[data-team]', page).addEventListener('click', () => showSection('barbers'));
     const box = $('[data-rows]', m.el);
     const row = (x, i) => `<div class="svc-ed-row" data-i="${i}">
         <div class="svc-ed-top">
