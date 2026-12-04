@@ -5,9 +5,12 @@
   'use strict';
   const { icon, api, esc, toast, cap, label12, hourLabel, toMin, longDate, avatar, BASE, CSRF } = UI;
   const B = window.BOOK_BOOT;
-  const $ = (s, r = document) => r.querySelector(s);
-  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const root = $('#capp');
+  // Mientras una pantalla sale deslizándose sigue en la página: las búsquedas la ignoran
+  let curEl = null;
+  const live = (x) => !x.closest('.leaving');
+  const $ = (s, r) => [...(r || curEl || document).querySelectorAll(s)].find(live) || null;
+  const $$ = (s, r) => [...(r || curEl || document).querySelectorAll(s)].filter(live);
+  const root = document.getElementById('capp');
   if (!root || !B.barbers.length) return;
 
   const STORE_ME = 'barberia.cliente';
@@ -15,14 +18,19 @@
   const STORE_TIP = 'barberia.tip';
   const safe = (fn) => { try { fn(); } catch { /* navegador sin historial o sin almacenamiento */ } };
   const readJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-  const team = B.barbers.filter((b) => !b.any);
+  let team = B.barbers.filter((b) => !b.any);
   // Una sola opción (p. ej. aún no hay barberos: "cualquiera"): se salta el paso de elegir barbero
-  const oneBarber = B.barbers.length === 1;
-  // Servicios: se pueden elegir varios (se guardan juntos: "corte,cejas")
-  const SVC = { corte: 'Corte', barba: 'Barba', cejas: 'Cejas' };
-  const SVC_SUB = { corte: 'Tijera o máquina', barba: 'Perfilado con navaja', cejas: 'Perfilado de cejas' };
+  let oneBarber = B.barbers.length === 1;
+  // Servicios (Ajustes → Servicios): se pueden elegir varios y se guardan juntos: "corte,cejas"
+  const SVC = {}, SVC_SUB = {};
   const SVC_IC = { corte: 'scissors', barba: 'user', cejas: 'eye' };
-  const svcArr = (s) => (s === 'ambos' ? ['corte', 'barba'] : String(s || '').split(',').filter((k) => SVC[k]));
+  function loadSvc() {
+    const list = B.services?.length ? B.services : [{ id: 'corte', name: 'Corte', sub: 'Tijera o máquina' }, { id: 'barba', name: 'Barba', sub: 'Perfilado con navaja' }, { id: 'cejas', name: 'Cejas', sub: 'Perfilado de cejas' }];
+    Object.keys(SVC).forEach((k) => { delete SVC[k]; delete SVC_SUB[k]; });
+    list.forEach((x) => { SVC[x.id] = x.name; SVC_SUB[x.id] = x.sub || ''; });
+  }
+  loadSvc();
+  const svcArr = (s) => (s === 'ambos' ? ['corte', 'barba'] : String(s || '').split(',')).filter((k) => SVC[k]);
   const svcLabel = (s) => { const n = svcArr(s).map((k) => SVC[k].toLowerCase()); const last = n.pop() || ''; const t = n.length ? `${n.join(', ')} y ${last}` : last; return t.charAt(0).toUpperCase() + t.slice(1); };
   const minsOf = (b, s) => svcArr(s).reduce((t, k) => t + (b.durations?.[k] || 0), 0);
   const STEPS = ['Barbero', 'Servicio', 'Fecha y hora', 'Tus datos'];
@@ -59,7 +67,15 @@
   let cur = null;
   const renamed = {};   // cita cambiada de horario: código viejo → nuevo
   let notice = null;     // aviso que se muestra al volver a "Mi cita"
-  function go(name, { push = true, back = false, p = null, replace = false } = {}) {
+  // Al recargar se queda en la misma pantalla (y en el mismo paso al agendar)
+  const STORE_NAV = 'barberia.nav';
+  function remember() {
+    safe(() => sessionStorage.setItem(STORE_NAV, JSON.stringify({
+      s: cur, code: citaCode, day: dayCtx, result,
+      bk: bk && { ...bk, days: {}, slots: {}, first: null },
+    })));
+  }
+  function go(name, { push = true, back = false, p = null, replace = false, instant = false } = {}) {
     if (name === 'cita' && p?.code) {
       citaCode = renamed[p.code] || p.code;
       if (renamed[p.code] && !push) safe(() => history.replaceState({ s: 'cita', p: { code: citaCode } }, '', '#cita=' + citaCode));
@@ -67,16 +83,21 @@
     if (name === 'day' && p?.date) dayCtx = p;
     if ((name === 'done' && !result) || (name === 'cita' && !citaCode) || (name === 'day' && !dayCtx)) name = 'home';
     if (name === 'book' && !bk) newBooking();
-    const dir = back || (cur && ORDER[name] < ORDER[cur]) ? -1 : 1;
+    const dir = !cur || instant ? 0 : back || ORDER[name] < ORDER[cur] ? -1 : 1;
     cur = name;
+    // La pantalla anterior sale deslizándose; la nueva entra del otro lado
+    root.querySelectorAll('.cs.leaving').forEach((x) => x.remove());
+    const old = root.querySelector('.cs');
+    if (old) UI.slideOut(old, dir, { done: () => old.remove() });
     document.body.dataset.s = name;
-    root.innerHTML = '';
     const el = document.createElement('section');
     el.className = 'cs';
-    el.style.setProperty('--dx', dir < 0 ? '-16px' : '16px');
     root.appendChild(el);
+    curEl = el;
     ({ home: renderHome, hours: renderHours, book: renderBook, done: renderDone, cita: renderCita, day: renderDay, lookup: renderLookup })[name](el);
     window.scrollTo(0, 0);
+    UI.slideIn(el, dir);
+    remember();
     syncFab();
     if (push) {
       const hash = name === 'cita' ? '#cita=' + citaCode : HASH[name];
@@ -92,7 +113,7 @@
   }
 
   function syncFab() {
-    const fab = $('#waFab');
+    const fab = document.getElementById('waFab');
     if (!fab) return;
     fab.hidden = !B.whatsapp || !['home', 'hours'].includes(cur);
     if (B.whatsapp) { fab.href = waHref(B.whatsapp, `Hola, quiero información de ${B.shop}.`); fab.innerHTML = WA; }
@@ -246,14 +267,8 @@
     const b = barberId ? B.barbers.find((x) => x.id === barberId) : oneBarber ? B.barbers[0] : null;
     bk = { step: b ? 1 : 0, barber: b, svc: null, date: null, slot: null, period: null, days: {}, slots: {}, name: me.name || '', phone: me.phone || '', notes: '' };
   }
-  /** Minutos del servicio: "30 min" con un barbero, "30–35 min" con cualquiera. */
-  const durOf = (svc) => {
-    if (bk.barber && !bk.barber.any) return `${minsOf(bk.barber, svc)} min`;
-    const v = (team.length ? team : B.barbers).map((b) => minsOf(b, svc));
-    const lo = Math.min(...v), hi = Math.max(...v);
-    return lo === hi ? `${lo} min` : `${lo}–${hi} min`;
-  };
-  const svcTotal = () => (bk.svc ? `Total: ${svcLabel(bk.svc)} · ${durOf(bk.svc)}` : 'Puedes elegir más de uno.');
+  // El cliente nunca ve cuánto dura su cita: sólo qué contrató y a qué hora
+  const svcTotal = () => (bk.svc ? `Elegiste: ${svcLabel(bk.svc)}` : 'Puedes elegir más de uno.');
   const phoneOk = (p) => p >= 10 && p <= 15;
   const okStep = (s = bk.step) => (s === 0 ? !!bk.barber : s === 1 ? !!bk.svc : s === 2 ? !!bk.slot : bk.name.trim().length >= 2 && phoneOk(digits(bk.phone).length));
 
@@ -274,18 +289,23 @@
   function renderStep(dir) {
     const body = $('#stepBody');
     if (!body) return;
-    body.innerHTML = `<div class="wz-in">${[stepBarber, stepSvc, stepTime, stepData][bk.step]()}</div>`;
+    // El paso anterior sale hacia un lado y el nuevo entra deslizándose del otro
+    body.querySelectorAll('.wz-in.leaving').forEach((x) => x.remove());
+    const old = body.querySelector('.wz-in');
+    if (old && dir) UI.slideOut(old, dir, { abs: true, done: () => old.remove() });
+    else old?.remove();
+    const inner = document.createElement('div');
+    inner.className = 'wz-in';
+    inner.innerHTML = [stepBarber, stepSvc, stepTime, stepData][bk.step]();
+    body.appendChild(inner);
     body.scrollTop = 0;
-    if (dir) {
-      const inner = body.firstElementChild;
-      inner.style.setProperty('--dx', dir < 0 ? '-18px' : '18px');
-      inner.classList.add('step-in');
-    }
+    UI.slideIn(inner, dir);
     if (bk.step === 2) loadDays();
     if (bk.step === 3) bindData();
     syncBar();
   }
   function syncBar() {
+    remember();
     if (bk.resched) { // sólo se cambia el horario de una cita
       $('[data-sub]').textContent = `Tu cita: ${bk.replaceLabel}`;
       const nb = $('[data-next]');
@@ -322,15 +342,14 @@
     return `<h2>¿Qué te vas a hacer?</h2><p class="lead">Elige uno o varios servicios.</p>
       <div class="opts">${Object.keys(SVC).map((s) => `
         <button class="opt svc" type="button" data-svc="${s}" aria-pressed="${sel.includes(s)}">
-          <span class="ph">${icon(SVC_IC[s], 20)}</span>
-          <span class="t"><b>${SVC[s]}</b><small>${SVC_SUB[s]}</small></span>
-          <span class="mins"><b>${durOf(s)}</b></span>${CHK}</button>`).join('')}</div>
+          <span class="ph">${icon(SVC_IC[s] || 'scissors', 20)}</span>
+          <span class="t"><b>${esc(SVC[s])}</b>${SVC_SUB[s] ? `<small>${esc(SVC_SUB[s])}</small>` : ''}</span>${CHK}</button>`).join('')}</div>
       <p class="svc-total" data-svctotal>${svcTotal()}</p>`;
   }
   // 3. Fecha y hora
   function stepTime() {
     return `<h2>${bk.resched ? 'Elige tu nuevo horario' : 'Elige fecha y hora'}</h2><p class="lead">${bk.resched ? `Mismo barbero y servicio. Tu cita actual es el ${esc(bk.replaceLabel)}.` : `Con al menos ${leadText()} de anticipación.`}</p>
-      <button class="first" type="button" data-first>${icon('clock', 18)}<span class="t"><b>Primer horario disponible</b><small data-first-l>Buscando…</small></span>${icon('chevron-right', 16)}</button>
+      <button class="first ${bk.viaFirst && bk.slot ? 'on' : ''}" type="button" data-first>${icon('clock', 18)}<span class="t"><b>Primer horario disponible</b><small data-first-l>Buscando…</small></span>${icon('chevron-right', 16)}</button>
       <div class="cdays" data-days>${'<span class="cday skel"></span>'.repeat(7)}</div>
       <div class="tm-head"><b data-dtitle>&nbsp;</b>${team.length ? `<button class="mini-link" type="button" data-dayview>${icon('timeline', 14)} Agenda del día</button>` : ''}</div>
       <div class="seg tm-seg" data-periods>${PERIODS.map(([n]) => `<button type="button" data-period="${n}" disabled>${n}</button>`).join('')}</div>
@@ -393,14 +412,12 @@
   // 4. Tus datos
   function stepData() {
     const d = bk.days[svcKey()]?.find((x) => x.date === bk.date);
-    const dur = bk.barber.any ? null : minsOf(bk.barber, bk.svc);
-    const end = dur ? ' – ' + label12(bk.slot.min + dur) : '';
     const [hint, cls] = phoneHint(digits(bk.phone).length);
     return `<h2>Tus datos</h2><p class="lead">${bk.replace ? `Tu cita del ${esc(bk.replaceLabel)} se cambiará por esta.` : 'Te escribimos por WhatsApp para confirmar tu cita.'}</p>
       <dl class="sum compact">
         ${oneBarber && bk.barber.any ? '' : `<div><dt>Barbero</dt><dd>${esc(bk.barber.any ? 'El primero libre' : bk.barber.name)}</dd>${oneBarber ? '' : '<button class="mini-link" type="button" data-edit="0">Cambiar</button>'}</div>`}
-        <div><dt>Servicio</dt><dd>${esc(svcLabel(bk.svc))} · ${durOf(bk.svc)}</dd><button class="mini-link" type="button" data-edit="1">Cambiar</button></div>
-        <div><dt>Fecha</dt><dd class="nowrap">${esc(d ? dayWord(d) : bk.date)} · ${esc(dur ? s12(bk.slot.min) : bk.slot.label)}${esc(end)}</dd><button class="mini-link" type="button" data-edit="2">Cambiar</button></div>
+        <div><dt>Servicio</dt><dd>${esc(svcLabel(bk.svc))}</dd><button class="mini-link" type="button" data-edit="1">Cambiar</button></div>
+        <div><dt>Fecha</dt><dd class="nowrap">${esc(d ? dayWord(d) : bk.date)} · ${esc(label12(bk.slot.min))}</dd><button class="mini-link" type="button" data-edit="2">Cambiar</button></div>
       </dl>
       <form class="form" id="bookForm" novalidate>
         <label class="field"><span>Teléfono (WhatsApp)</span><input name="phone" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="tel-national" maxlength="15" value="${esc(digits(bk.phone))}" placeholder="Mínimo 10 dígitos">
@@ -445,8 +462,8 @@
       syncBar();
     });
     f.addEventListener('submit', (e) => { e.preventDefault(); if (okStep()) submit(); });
-    if (!digits(bk.phone)) setTimeout(() => f.phone.focus({ preventScroll: true }), 350);
-    else if (!bk.name) { lookName(digits(bk.phone)); setTimeout(() => f.name.focus({ preventScroll: true }), 350); }
+    // El teclado nunca se abre solo: el cliente toca el campo cuando quiere escribir
+    if (digits(bk.phone) && !bk.name) lookName(digits(bk.phone));
   }
 
   async function submit() {
@@ -495,9 +512,9 @@
       <p class="cfin-p">Tu cita se ha registrado${r.pending ? ' y te asignaremos barbero' : ''}. Te escribiremos para confirmar tu asistencia al <span class="nowrap">${esc(phoneFmt(r.phone))}</span>.</p>
       <dl class="sum">
         <div><dt>Barbero</dt><dd>${esc(r.barber?.name || 'Por asignar')}</dd></div>
-        <div><dt>Servicio</dt><dd>${esc(r.service_label)} · ${r.duration} min</dd></div>
+        <div><dt>Servicio</dt><dd>${esc(r.service_label)}</dd></div>
         <div><dt>Fecha</dt><dd>${esc(cap(r.date_label))}</dd></div>
-        <div><dt>Hora</dt><dd class="tnum">${esc(r.time_label)}</dd></div>
+        <div><dt>Hora</dt><dd class="tnum">${esc(start)}</dd></div>
       </dl>
       <div class="cfin-btns">
         ${num ? `<a class="btn btn-wa btn-xl btn-block" href="${esc(waHref(num, text))}" target="_blank" rel="noopener">${WA} Avisar por WhatsApp</a>` : ''}
@@ -511,14 +528,13 @@
       <form class="lk-center" data-lookup novalidate>
         <span class="lk-ic">${icon('calendar', 26)}</span>
         <h2>Ingresa tu número celular</h2>
-        <input class="lk-input" name="phone" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="tel-national" maxlength="15" value="${esc(lookupPhone || digits(me.phone))}" placeholder="10 dígitos" aria-label="Número celular">
+        <input class="lk-input" name="phone" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="tel-national" maxlength="15" value="${esc(lookupPhone || digits(me.phone))}" placeholder="Número" aria-label="Número celular">
         <button class="btn btn-primary btn-xl btn-block" type="submit">${icon('search')} Buscar cita</button>
         <div data-lkres></div>
       </form>`;
     const f = $('[data-lookup]', el);
     f.phone.addEventListener('input', () => { f.phone.value = digits(f.phone.value).slice(0, 15); $('[data-lkres]').innerHTML = ''; });
     f.addEventListener('submit', (e) => { e.preventDefault(); lookup(f.phone.value); });
-    setTimeout(() => f.phone.focus({ preventScroll: true }), 320);
   }
   async function lookup(phone) {
     const box = $('[data-lkres]');
@@ -568,9 +584,9 @@
       <h2>Tu cita</h2>
       <dl class="sum">
         <div><dt>Barbero</dt><dd>${esc(b?.name || 'Por asignar')}</dd></div>
-        <div><dt>Servicio</dt><dd>${esc(a.service_label)} · ${a.duration} min</dd></div>
+        <div><dt>Servicio</dt><dd>${esc(a.service_label)}</dd></div>
         <div><dt>Fecha</dt><dd>${esc(cap(r.date_label))}</dd></div>
-        <div><dt>Hora</dt><dd class="tnum">${esc(r.time_label)}</dd></div>
+        <div><dt>Hora</dt><dd class="tnum">${esc(label12(a.start_min))}</dd></div>
         <div><dt>A nombre</dt><dd>${esc(a.name)}</dd></div>
       </dl>
       <div class="cfin-btns">
@@ -626,7 +642,7 @@
       if (e <= s) return '';
       return `<div class="tl-off" style="--x:${x(s)}px;--w:${(e - s) * PPM}px">${(e - s) * PPM > 64 ? label : ''}</div>`;
     };
-    const block = (s, e, cls, title) => `<div class="appt ${cls}" style="--x:${x(s) + 2}px;--w:${Math.max((e - s) * PPM - 4, 34)}px"><span class="tx"><b>${title}</b><small>${s12(s)}–${s12(e)}</small></span></div>`;
+    const block = (s, e, cls, title) => `<div class="appt ${cls}" style="--x:${x(s) + 2}px;--w:${Math.max((e - s) * PPM - 4, 34)}px"><span class="tx"><b>${title}</b><small>${s12(s)}</small></span></div>`;
     const isMine = (id, s, e) => mine && !mine.pending && mine.barber_id === id && mine.start === s && mine.end === e;
     let rows = '';
     const lane = (id, inner) => `<div class="tl-lane ${c.barberId === id ? 'is-sel' : ''}">${inner}</div>`;
@@ -728,7 +744,7 @@
     }
     const fb = t.closest('[data-first]');
     if (fb && bk.first) {
-      bk.date = bk.first.date; bk.slot = bk.first.slot; bk.period = null;
+      bk.date = bk.first.date; bk.slot = bk.first.slot; bk.period = null; bk.viaFirst = true;
       fb.classList.add('on');
       $$('[data-date]').forEach((x) => x.classList.toggle('on', x.dataset.date === bk.date));
       syncBar();
@@ -736,7 +752,7 @@
     }
     const od = t.closest('[data-date]');
     if (od && !od.disabled) {
-      if (bk.date !== od.dataset.date) { bk.slot = null; bk.period = null; }
+      if (bk.date !== od.dataset.date) { bk.slot = null; bk.period = null; bk.viaFirst = false; $('[data-first]')?.classList.remove('on'); }
       bk.date = od.dataset.date;
       $$('[data-date]').forEach((x) => x.classList.toggle('on', x === od));
       syncBar();
@@ -752,7 +768,9 @@
     if (ot) {
       bk.slot = bk.slots[`${svcKey()}|${bk.date}`].find((s) => s.time === ot.dataset.time);
       $$('[data-time]').forEach((x) => x.classList.toggle('on', x === ot));
-      $('[data-first]')?.classList.toggle('on', bk.first?.date === bk.date && bk.first?.slot.time === bk.slot.time);
+      // Elegida a mano: "Primer horario disponible" no se marca aunque sea la misma hora
+      bk.viaFirst = false;
+      $('[data-first]')?.classList.remove('on');
       syncBar();
       return;
     }
@@ -782,10 +800,39 @@
 
   // ---------- Arranque ----------
   const h = location.hash;
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(STORE_NAV)); } catch { saved = null; }
   safe(() => history.replaceState({ s: 'home' }, '', location.href.split('#')[0]));
-  go('home', { push: false });
-  if (h === '#agendar') go('book');
-  else if (h === '#horarios') go('hours');
-  else if (h === '#consultar') go('lookup');
-  else if (h.startsWith('#cita=') && h.length > 6) go('cita', { p: { code: decodeURIComponent(h.slice(6)) } });
+  go('home', { push: false, instant: true });
+  const at = { instant: true };
+  if (h === '#agendar') {
+    // Mismo paso y mismas elecciones que antes de recargar
+    if (saved?.s === 'book' && saved.bk) {
+      const sb = saved.bk;
+      const b = sb.barber ? B.barbers.find((x) => x.id === sb.barber.id) : null;
+      bk = { ...sb, barber: b, days: {}, slots: {}, first: null };
+      if (!b && !oneBarber) bk.step = 0;
+      if (bk.step === 3 && !bk.slot) bk.step = 2;
+    }
+    go('book', at);
+  } else if (h === '#horarios') go('hours', at);
+  else if (h === '#consultar') go('lookup', at);
+  else if (h === '#agenda' && saved?.day) go('day', { ...at, p: saved.day });
+  else if (h === '#listo' && saved?.result) {
+    result = saved.result;
+    go('done', { ...at, push: false });
+    safe(() => history.pushState({ s: 'done' }, '', '#listo'));
+  } else if (h.startsWith('#cita=') && h.length > 6) go('cita', { ...at, p: { code: decodeURIComponent(h.slice(6)) } });
+
+  // Datos nuevos del servidor (la página abrió con los guardados): se actualiza sin recargar
+  window.addEventListener('sb:boot', (e) => {
+    Object.keys(B).forEach((k) => delete B[k]);
+    Object.assign(B, e.detail);
+    team = B.barbers.filter((x) => !x.any);
+    oneBarber = B.barbers.length === 1;
+    loadSvc();
+    if (bk?.barber) bk.barber = B.barbers.find((x) => x.id === bk.barber.id) || bk.barber;
+    if (cur === 'home' || cur === 'hours') go(cur, { push: false, instant: true });
+    syncFab();
+  });
 })();

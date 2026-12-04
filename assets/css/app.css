@@ -894,8 +894,10 @@ button.next-card:active { transform: scale(.985); }
    ===================================================================== */
 .capp { width: min(480px, 100%); margin: 0 auto; padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
 body[data-s="home"] .capp, body[data-s="hours"] .capp { padding-bottom: 0; }
-.cs, .step-in { animation: cs-in .3s var(--ease); }
-@keyframes cs-in { from { opacity: .4; transform: translateX(var(--dx, 16px)); } }
+/* Pantallas y pasos se deslizan (UI.slideOut / UI.slideIn): nada se asoma por los lados */
+html, body { overflow-x: clip; }
+.capp, .app { overflow-x: clip; }
+.cs.leaving, .wz-in.leaving, [data-section].leaving { will-change: transform, opacity; }
 .ctop { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; height: 56px; padding: env(safe-area-inset-top) 16px 0; background: #fff; border-bottom: 1px solid var(--border); }
 .ctop.has-back { padding-left: 8px; }
 .ctop .icon-btn { color: var(--text); width: 40px; height: 40px; }
@@ -962,7 +964,7 @@ body[data-s="book"] .capp { padding-bottom: 0; }
 /* Fija al área visible: con el teclado abierto se encoge y lo que escribes no queda tapado */
 .cs.wz { display: flex; flex-direction: column; position: fixed; z-index: 10; left: 0; right: 0; top: var(--vvt, 0px); width: min(480px, 100%); margin: 0 auto; height: 100vh; height: var(--vvh, 100dvh); background: #fff; }
 .wz .ctop { flex: none; position: relative; }
-.wz-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px 8px; }
+.wz-body { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px 8px; -webkit-overflow-scrolling: touch; }
 .wz-foot { flex: none; padding: 6px 16px calc(14px + env(safe-area-inset-bottom)); }
 .wz-prog { display: flex; align-items: center; width: 132px; margin: 0 auto 12px; }
 .wz-prog span { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--border-2); transition: background-color .25s ease, box-shadow .25s ease; }
@@ -1277,4 +1279,42 @@ body.page-white .sb-screen { background: #fff; }
 .sb-err { margin: 0; color: var(--red-text); font-size: 13px; }
 .sb-link { justify-self: center; color: var(--text-2); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .sb-spin { width: 28px; height: 28px; border: 3px solid var(--border); border-top-color: var(--text); border-radius: 50%; animation: sb-spin .8s linear infinite; }
-@keyframes sb-spin { to { transform: rotate(360deg); } }
+@keyframes sb-spin { to { transform: rotate(360deg); } }.sb-screen { transition: opacity .25s ease; }
+.sb-screen.out { opacity: 0; pointer-events: none; }
+.sb-screen:has(.sk-page) { place-items: start center; padding: 0; overflow: hidden; }
+
+/* Esqueleto de carga: la forma de la página mientras llegan los datos */
+.sk-page { display: grid; gap: 12px; width: min(480px, 100%); margin: 0 auto; }
+.sk-page .sk { display: block; flex: none; background: linear-gradient(90deg, #ececee 0%, #f6f6f7 40%, #ececee 80%) 0 0 / 300% 100%; animation: sk-shine 1.3s ease-in-out infinite; }
+@keyframes sk-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.sk-top { display: flex; align-items: center; gap: 10px; height: 56px; padding: env(safe-area-inset-top) 16px 0; background: #fff; }
+.sk-col { display: grid; gap: 6px; }
+.sk-pad { display: grid; gap: 10px; padding: 4px 16px; }
+.sk-row { display: flex; gap: 10px; overflow: hidden; }
+.sk-book { gap: 0; background: #fff; min-height: 100vh; }
+.sk-book .sk-pad { padding-top: 16px; }
+.sk-agenda { padding: 0 16px; width: min(1280px, 100%); }
+.sk-agenda .sk-top { background: transparent; padding-left: 0; padding-right: 0; }
+.sk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (prefers-reduced-motion: reduce) { .sk-page .sk { animation: none; } }
+
+/* Ajustes → Servicios */
+.svc-rows { display: grid; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
+.svc-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: #fff; }
+.svc-row + .svc-row { border-top: 1px solid var(--border); }
+.svc-row .t { flex: 1; min-width: 0; }
+.svc-row b { display: block; font-size: 14px; font-weight: 600; }
+.svc-row small { display: block; color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.svc-row .m { flex: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.svc-row.off b, .svc-row.off .m { color: var(--muted); font-weight: 500; }
+.svc-sum { display: grid; gap: 10px; }
+.svc-ed { display: grid; gap: 12px; margin-bottom: 12px; }
+.svc-ed-row { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--r-sm); background: #fff; }
+.svc-ed-top { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 10px; align-items: end; }
+.svc-ed-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+/* iPhone: con letra menor a 16px Safari hace zoom al tocar un campo */
+@media (pointer: coarse) {
+  .input, .field input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]), .field select, .field textarea, .combo input, .who-pick select { font-size: 16px; }
+  .sched-row input[type=time] { font-size: 16px !important; }
+}

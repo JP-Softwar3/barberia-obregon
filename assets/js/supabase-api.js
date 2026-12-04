@@ -30,11 +30,20 @@
     return realFetch(FN + path, { method: opts.method || (body ? 'POST' : 'GET'), headers, body });
   }
   async function callJson(path, body) {
-    const r = await callFn(path, body ? { body } : {});
+    let r;
+    try { r = await callFn(path, body ? { body } : {}); } catch { throw new Error('Sin conexión. Revisa tu internet e inténtalo de nuevo.'); }
     const d = await r.json().catch(() => ({}));
     if (!r.ok || d.ok === false) throw Object.assign(new Error(d.error || 'No se pudo conectar. Revisa tu internet.'), { status: r.status });
     return d;
   }
+  // Los datos se piden desde el <head>, mientras el teléfono descarga estilos y scripts
+  const KIND = window.SB_KIND || '';
+  let early = KIND === 'book' || (KIND === 'agenda' && getSession()) ? callJson('boot/' + KIND) : null;
+  early?.catch(() => { /* se reintenta en start() */ });
+  const BOOT_KEY = 'barberia.sb.boot.book';
+  const readBoot = () => { try { return JSON.parse(localStorage.getItem(BOOT_KEY)); } catch { return null; } };
+  const saveBoot = (b) => { try { localStorage.setItem(BOOT_KEY, JSON.stringify(b)); } catch { /* sin espacio */ } };
+
   window.fetch = async (input, opts = {}) => {
     const url = typeof input === 'string' ? input : input.url;
     const m = url.match(/\/api\/([^?]+(?:\?.*)?)$/);
@@ -60,8 +69,26 @@
     el.innerHTML = html;
     return el;
   }
-  const clearScreen = () => document.getElementById('sbScreen')?.remove();
-  const loading = () => screen('<div class="sb-card sb-center"><span class="sb-spin" aria-hidden="true"></span><p>Cargando…</p></div>');
+  const clearScreen = () => {
+    const el = document.getElementById('sbScreen');
+    if (!el) return;
+    el.classList.add('out'); // se desvanece sobre la página ya lista
+    setTimeout(() => el.remove(), 260);
+  };
+  // Esqueleto con la forma de la página mientras llegan los datos (en vez de un "Cargando…")
+  const SK = (w, h, r = 10, extra = '') => `<i class="sk" style="width:${w};height:${h};border-radius:${r}px;${extra}"></i>`;
+  const SKELETON = {
+    book: () => `<div class="sk-page sk-book">
+        <div class="sk-top">${SK('38px', '38px', 19)}${SK('140px', '14px', 7)}</div>
+        ${SK('100%', 'auto', 0, 'aspect-ratio:1/1;display:block')}
+        <div class="sk-pad">${SK('100%', '56px', 14)}<div class="sk-row">${SK('auto', '56px', 14, 'flex:1')}${SK('auto', '56px', 14, 'flex:1')}</div>
+        ${SK('60%', '16px', 8, 'margin-top:12px')}<div class="sk-row">${SK('132px', '150px', 14)}${SK('132px', '150px', 14)}${SK('132px', '150px', 14)}</div></div></div>`,
+    agenda: () => `<div class="sk-page sk-agenda">
+        <div class="sk-top">${SK('38px', '38px', 19)}<span class="sk-col">${SK('160px', '16px', 8)}${SK('110px', '12px', 6)}</span></div>
+        ${SK('100%', '110px', 16)}<div class="sk-grid">${SK('100%', '86px', 14)}${SK('100%', '86px', 14)}${SK('100%', '86px', 14)}${SK('100%', '86px', 14)}</div>
+        ${SK('100%', '120px', 16)}</div>`,
+  };
+  const loading = (kind = KIND || 'book') => screen(SKELETON[kind] ? SKELETON[kind]() : SKELETON.book());
   const field = (name, label, type, extra = '') => `<label class="field"><span>${label}</span><input name="${name}" type="${type}" ${extra}></label>`;
 
   /** Formulario genérico: muestra el error que devuelva el servidor y se queda hasta que salga bien. */
@@ -69,7 +96,7 @@
     return new Promise((resolve) => {
       const el = screen(html);
       const f = el.querySelector('form');
-      setTimeout(() => (f.querySelector(focus) || f.querySelector('input')).focus(), 50);
+      // El teclado no se abre solo: se toca el campo para escribir
       f.addEventListener('submit', async (e) => {
         e.preventDefault();
         const btn = f.querySelector('button[type=submit]');
@@ -128,27 +155,45 @@
   window.SB = {
     /** Carga los datos iniciales desde Supabase (en el panel, después de entrar) y luego los scripts. */
     async start(kind, scripts) {
-      loading();
+      // Clientes: si ya abrió antes, la página sale al instante con los datos guardados
+      // y se actualiza sola en cuanto contesta el servidor
+      const cached = kind === 'book' ? readBoot() : null;
+      if (cached?.barbers?.length) {
+        window.BOOK_BOOT = cached;
+        for (const src of scripts) await loadScript(src);
+        const fresh = early || callJson('boot/book');
+        early = null;
+        fresh.then((b) => {
+          saveBoot(b);
+          if (JSON.stringify(b) !== JSON.stringify(cached)) window.dispatchEvent(new CustomEvent('sb:boot', { detail: b }));
+        }).catch(() => { /* sin internet: se queda con lo guardado */ });
+        return;
+      }
+      loading(kind);
       let boot = null;
       let msg = '';
       for (;;) {
         try {
           if (kind === 'agenda' && !getSession()) {
+            early = null;
             const st = await callJson('auth/status');
             if (st.needsSetup) await setupForm(); else await loginForm(msg);
-            loading();
+            loading(kind);
           }
-          boot = await callJson('boot/' + kind);
+          boot = await (early || callJson('boot/' + kind));
+          early = null;
           break;
         } catch (ex) {
+          early = null;
           if (kind === 'agenda' && (ex.status === 401 || ex.status === 403)) { setSession(null); msg = ex.message; continue; }
           await retry(ex.message);
         }
       }
       if (kind === 'agenda') {
-        boot.bookingUrl = new URL('./', location.href).href;
+        try { boot.bookingUrl = new URL('./', location.href).href; } catch { boot.bookingUrl = location.href.replace(/admin(\.html)?([?#].*)?$/, ''); }
         window.AGENDA_BOOT = boot;
       } else {
+        saveBoot(boot);
         window.BOOK_BOOT = boot;
         if (!boot.barbers.length) {
           const main = document.getElementById('capp');

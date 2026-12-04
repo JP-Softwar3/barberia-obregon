@@ -62,16 +62,56 @@ function makeApi(DB: Any) {
   const digits = (s) => String(s || '').replace(/\D+/g, '').slice(0, 15);
   const fail = (msg, status = 422) => { const e = new Error(msg); e.status = status; throw e; };
   const COLORS = ['#f9c6c9', '#fcd9b6', '#fdeaa7', '#c9ecc5', '#b9e6e6', '#bfd7f7', '#d4cdf7', '#f3c9e8'];
-  // El cliente puede elegir varios: se guardan juntos, p. ej. "corte,barba,cejas"
-  const SERVICES = { corte: 'Corte', barba: 'Barba', cejas: 'Cejas' };
-  const svcList = (s) => {
-    if (s === 'ambos') return ['corte', 'barba'];
+  // El cliente puede elegir varios: se guardan juntos, p. ej. "corte,barba,cejas".
+  // Corte, barba y cejas siempre existen (sus minutos viven en default/barba/cejas_duration);
+  // en Ajustes → Servicios se les cambia el nombre o se apagan, y se agregan otros (s1, s2…).
+  const BASE_SVC = {
+    corte: { name: 'Corte', sub: 'Tijera o máquina', key: 'default_duration', def: 30 },
+    barba: { name: 'Barba', sub: 'Perfilado con navaja', key: 'barba_duration', def: 20 },
+    cejas: { name: 'Cejas', sub: 'Perfilado de cejas', key: 'cejas_duration', def: 5 },
+  };
+  const clampDur = (v, def) => Math.max(5, Math.min(480, Math.round(+v) || def));
+  /** Todos los servicios (también los apagados y los borrados que aún tienen citas). */
+  function services() {
+    let saved = [];
+    try { saved = JSON.parse(S().services || '[]'); } catch { saved = []; }
+    if (!Array.isArray(saved)) saved = [];
+    const byId = new Map(saved.filter((x) => x && x.id).map((x) => [String(x.id), x]));
+    const list = Object.entries(BASE_SVC).map(([id, d]) => {
+      const x = byId.get(id) || {};
+      return { id, name: String(x.name || d.name).slice(0, 40), sub: String(x.sub ?? d.sub).slice(0, 60), dur: clampDur(S()[d.key], d.def), on: x.on !== false, base: true };
+    });
+    for (const x of saved) {
+      if (!/^s\d{1,4}$/.test(String(x?.id)) || !String(x.name || '').trim()) continue;
+      list.push({ id: x.id, name: String(x.name).trim().slice(0, 40), sub: String(x.sub || '').slice(0, 60), dur: clampDur(x.dur, 30), on: x.on !== false, del: !!x.del, base: false });
+    }
+    return list;
+  }
+  /** Los que el cliente puede elegir. */
+  const bookable = () => services().filter((x) => x.on && !x.del);
+  const svcList = (s, only) => {
+    if (s === 'ambos') s = 'corte,barba';
     const parts = String(s || '').split(',').map((x) => x.trim());
-    const out = Object.keys(SERVICES).filter((k) => parts.includes(k));
+    const out = (only || services()).map((x) => x.id).filter((k) => parts.includes(k));
     return out.length ? out : ['corte'];
   };
   const validSvc = (s) => svcList(s).join(',');
-  const svcLabel = (s) => { const n = svcList(s).map((k) => SERVICES[k].toLowerCase()); const last = n.pop(); const t = n.length ? `${n.join(', ')} y ${last}` : last; return t[0].toUpperCase() + t.slice(1); };
+  /** Para reservas del cliente: sólo servicios activos. */
+  const bookSvc = (s) => {
+    const ok = bookable();
+    const parts = String(s || '').split(',').map((x) => x.trim());
+    const out = ok.map((x) => x.id).filter((k) => parts.includes(k));
+    if (!out.length) fail('Elige al menos un servicio.');
+    return out.join(',');
+  };
+  const svcLabel = (s) => {
+    const all = services();
+    const n = svcList(s).map((k) => (all.find((x) => x.id === k)?.name || k).toLowerCase());
+    const last = n.pop();
+    const t = n.length ? `${n.join(', ')} y ${last}` : last;
+    return t[0].toUpperCase() + t.slice(1);
+  };
+  const publicSvc = () => bookable().map(({ id, name, sub }) => ({ id, name, sub }));
 
   function newCode(db) {
     const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -84,14 +124,12 @@ function makeApi(DB: Any) {
   // ---------- Lógica (igual que el servidor) ----------
   /** Minutos que aparta la cita con ese barbero (la suma de los servicios elegidos). */
   function serviceDur(b, svc) {
-    const unit = {
-      corte: +b.dur_corte || +b.duration_min || Math.max(5, +S().default_duration || 30),
-      barba: +b.dur_barba || Math.max(5, +S().barba_duration || 20),
-      cejas: +b.dur_cejas || Math.max(5, +S().cejas_duration || 5),
-    };
-    return svcList(svc).reduce((t, k) => t + unit[k], 0);
+    // Corte, barba y cejas pueden tener minutos propios del barbero; los demás, los de Ajustes → Servicios
+    const own = { corte: +b.dur_corte || +b.duration_min, barba: +b.dur_barba, cejas: +b.dur_cejas };
+    const all = services();
+    return svcList(svc).reduce((t, k) => t + (own[k] || all.find((x) => x.id === k)?.dur || 30), 0);
   }
-  const durs = (b) => ({ corte: serviceDur(b, 'corte'), barba: serviceDur(b, 'barba'), cejas: serviceDur(b, 'cejas') });
+  const durs = (b) => Object.fromEntries(services().filter((x) => !x.del).map((x) => [x.id, serviceDur(b, x.id)]));
   const duration = (b) => serviceDur(b, 'corte');
   /** Horario de la barbería (Ajustes): lo usan los barberos sin horario propio. */
   function shopSchedule() {
@@ -244,7 +282,7 @@ function makeApi(DB: Any) {
     let re = ends.length ? Math.ceil(Math.max(...ends) / 60) * 60 : 1200;
     if (re - rs < 240) re = Math.min(1440, rs + 240);
     const recent = DB.appts.filter((a) => a.source === 'cliente' && nowMs() - a.created < 15 * 60000).sort((a, b) => b.id - a.id).slice(0, 10)
-      .map((a) => ({ id: a.id, name: a.client_name, barber: barberName(a.barber_id) ?? 'cualquier barbero (por asignar)', when: `${diaRel(a.date)} ${minLabel(a.start)}` }));
+      .map((a) => ({ id: a.id, name: a.client_name, barber: barberName(a.barber_id), service: a.service ? svcLabel(a.service) : '', when: `${diaRel(a.date)} · ${minLabel(a.start)}` }));
     return {
       ok: true, date, label: fechaLarga(date), range: [rs, re], rows,
       barbers: DB.barbers.filter((b) => !b.archived).sort((a, b) => a.sort - b.sort || a.id - b.id).map(barberAdmin),
@@ -287,7 +325,7 @@ function makeApi(DB: Any) {
     }
     if (method === 'POST' && path === 'book') {
       if (body.empresa) fail('No se pudo completar la reserva.', 400);
-      const id = +body.barber_id || 0, date = body.date, time = body.time, svc = validSvc(body.service);
+      const id = +body.barber_id || 0, date = body.date, time = body.time, svc = bookSvc(body.service);
       const name = String(body.name || '').trim().slice(0, 80), phone = digits(body.phone);
       if (!bookingDates().includes(date) || !validHm(time)) fail('Elige un día y una hora válidos.');
       if (name.length < 2) fail('Escribe tu nombre.');
@@ -423,12 +461,12 @@ function makeApi(DB: Any) {
     }
     if (method === 'POST' && path === 'admin/settings') {
       if (!String(body.shop_name || '').trim()) fail('Escribe el nombre de la barbería.');
-      if (!(+body.default_duration >= 5)) fail('Escribe el tiempo de un corte.');
+      if (body.default_duration !== undefined && !(+body.default_duration >= 5)) fail('Escribe el tiempo de un corte.');
       if (body.shop_close && body.shop_open && body.shop_close <= body.shop_open) fail('La hora de cierre debe ser después de la apertura.');
       if (Array.isArray(body.shop_days) && !body.shop_days.length) fail('Elige al menos un día que abra la barbería.');
       Object.assign(S(), {
         shop_name: String(body.shop_name).trim(), tagline: String(body.tagline || ''), phone: String(body.phone || ''), address: String(body.address || ''),
-        whatsapp: digits(body.whatsapp), default_duration: String(+body.default_duration), days_ahead: String(+body.days_ahead || 14),
+        whatsapp: digits(body.whatsapp), days_ahead: String(+body.days_ahead || 14),
         min_notice: String(+body.min_notice || 30), max_per_phone: String(+body.max_per_phone || 2), confirm_alert: String(+body.confirm_alert || 0),
         allow_any: body.allow_any ? '1' : '0', any_mode: body.any_mode === 'manual' ? 'manual' : 'auto',
         maps_url: /^https?:\/\//i.test(String(body.maps_url || '')) ? String(body.maps_url).slice(0, 300) : '',
@@ -437,9 +475,34 @@ function makeApi(DB: Any) {
       if (validHm(body.shop_open)) S().shop_open = body.shop_open;
       if (validHm(body.shop_close)) S().shop_close = body.shop_close;
       if (Array.isArray(body.shop_days)) S().shop_days = body.shop_days.map(Number).join(',');
+      if (+body.default_duration >= 5) S().default_duration = String(+body.default_duration);
       if (+body.barba_duration >= 5) S().barba_duration = String(+body.barba_duration);
       if (+body.cejas_duration >= 5) S().cejas_duration = String(+body.cejas_duration);
       return { ok: true, settings: { ...S() } };
+    }
+    if (method === 'POST' && path === 'admin/services') {
+      // Lista completa desde Ajustes → Servicios: corte/barba/cejas (nombre, descripción, minutos, apagado) y los agregados
+      const list = Array.isArray(body.services) ? body.services : [];
+      const old = services();
+      const used = new Set(DB.appts.flatMap((a) => String(a.service || '').split(',')));
+      let next = Math.max(0, ...old.filter((x) => !x.base).map((x) => +x.id.slice(1))) + 1;
+      const out = [];
+      for (const x of list) {
+        const name = String(x?.name || '').trim().slice(0, 40);
+        if (!name) fail('Cada servicio necesita un nombre.');
+        const dur = Math.round(+x.dur);
+        if (!(dur >= 5 && dur <= 480)) fail(`Escribe los minutos de "${name}" (de 5 a 480).`);
+        const base = BASE_SVC[x.id];
+        const id = base || old.some((o) => o.id === x.id && !o.base) ? x.id : 's' + next++;
+        if (base) S()[base.key] = String(dur);
+        out.push({ id, name, sub: String(x.sub || '').trim().slice(0, 60), dur, on: x.on !== false });
+      }
+      for (const id of Object.keys(BASE_SVC)) if (!out.some((x) => x.id === id)) fail('Corte, barba y cejas no se pueden borrar; apágalos si no los ofreces.');
+      if (!out.some((x) => x.on)) fail('Deja al menos un servicio activo.');
+      // Los borrados que ya tienen citas se guardan ocultos para seguir mostrando su nombre
+      for (const o of old) if (!o.base && !out.some((x) => x.id === o.id) && used.has(o.id)) out.push({ id: o.id, name: o.name, sub: o.sub, dur: o.dur, on: false, del: true });
+      S().services = JSON.stringify(out);
+      return { ok: true, settings: { ...S() }, services: services() };
     }
     if (method === 'POST' && path === 'admin/hero') {
       if (get('remove')) S().hero_image = '';
@@ -453,12 +516,12 @@ function makeApi(DB: Any) {
 
 
   function boot(kind: string) {
-    if (kind === 'agenda') return { ok: true, today: today(), user: '', colors: COLORS, settings: { ...S() }, openAccess: false };
+    if (kind === 'agenda') return { ok: true, today: today(), user: '', colors: COLORS, settings: { ...S() }, services: services(), openAccess: false };
     const list = activeBarbers().map((b: Any) => ({ ...barberPublic(b), next: nextAvail(b) }));
     if (!list.length || (list.length > 1 && S().allow_any === '1')) list.unshift({ ...anyBarber(), next: nextAvail(null) });
     return {
       ok: true, barbers: list, shop: S().shop_name, tagline: S().tagline, address: S().address, phone: S().phone, whatsapp: waNum(S().whatsapp),
-      hours: shopSchedule(), lead: +S().min_notice || 30, heroImage: S().hero_image || null, maps: S().maps_url || '', coords: S().maps_coords || '', home: './', admin: './admin',
+      hours: shopSchedule(), lead: +S().min_notice || 30, heroImage: S().hero_image || null, maps: S().maps_url || '', coords: S().maps_coords || '', home: './', admin: './admin', services: publicSvc(),
     };
   }
   return { route, boot };

@@ -168,16 +168,18 @@
         document.removeEventListener('keydown', onKey);
         wrap.classList.remove('open');
         setTimeout(() => wrap.remove(), 320);
-        prevFocus?.focus?.({ preventScroll: true });
+        if (!isTyping(prevFocus)) prevFocus?.focus?.({ preventScroll: true });
         api.onClose?.();
       },
     };
     const onKey = (e) => { if (e.key === 'Escape' && wrap === document.querySelector('.overlay:last-of-type')) api.close(); };
     document.addEventListener('keydown', onKey);
     wrap.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) api.close(); });
-    setTimeout(() => wrap.querySelector('[autofocus], input:not([type=hidden]):not([type=file]), select, textarea, button:not([data-close])')?.focus({ preventScroll: true }), 60);
+    // El teclado del teléfono nunca se abre solo: el foco va a un botón, no a un campo de texto
+    setTimeout(() => (wrap.querySelector('.modal-foot button:not([data-close])') || wrap.querySelector('button:not([data-close])'))?.focus({ preventScroll: true }), 60);
     return api;
   }
+  const isTyping = (el) => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|file|range|color)$/i.test(el.type)) || el.isContentEditable);
 
   function confirmDialog(message, { title = '¿Estás seguro?', ok = 'Confirmar', danger = false } = {}) {
     return new Promise((resolve) => {
@@ -197,6 +199,31 @@
    * sólo el fondo se desliza; textos e íconos se quedan quietos y cambian de color.
    */
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- Deslizar pantallas: la anterior sale hacia un lado y la nueva entra del otro ----------
+  // dir 1 = adelante (la nueva llega desde la derecha), -1 = atrás.
+  const EASE_OUT = 'cubic-bezier(.4, 0, 1, 1)';
+  const EASE_IN = 'cubic-bezier(.22, 1, .36, 1)';
+  /** Saca la pantalla anterior: se queda flotando donde se veía mientras se desliza y se desvanece. */
+  function slideOut(el, dir, { abs = false, done } = {}) {
+    if (!el) { done?.(); return; }
+    if (reduceMotion || !dir) { done?.(); return; }
+    const prev = el.getAttribute('style') || '';
+    const r = el.getBoundingClientRect();
+    el.classList.add('leaving');
+    el.setAttribute('aria-hidden', 'true');
+    el.inert = true;
+    if (abs) Object.assign(el.style, { position: 'absolute', top: `${el.offsetTop - (el.offsetParent?.scrollTop || 0)}px`, left: `${el.offsetLeft}px`, width: `${r.width}px`, margin: 0 });
+    else Object.assign(el.style, { position: 'fixed', top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, margin: 0 });
+    el.style.pointerEvents = 'none';
+    el.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${-dir * 14}%)`, opacity: 0 }], { duration: 240, easing: EASE_OUT, fill: 'forwards' })
+      .onfinish = () => { el.classList.remove('leaving'); el.removeAttribute('aria-hidden'); el.inert = false; el.setAttribute('style', prev); el.getAnimations().forEach((a) => a.cancel()); done?.(); };
+  }
+  /** Mete la pantalla nueva deslizándose suave. */
+  function slideIn(el, dir) {
+    if (!el || reduceMotion || !dir) return;
+    el.animate([{ transform: `translateX(${dir * 24}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 440, delay: 40, easing: EASE_IN, fill: 'backwards' });
+  }
   const PILL_MS = 300;
   function slidePill(group, from, to, done) {
     const finish = () => {
@@ -379,7 +406,8 @@
   const notifyOn = () => notifySupported() && Notification.permission === 'granted' && localStorage.getItem(NOTIFY_KEY) === '1';
   async function notify(title, body, tag) {
     if (!notifyOn()) return false;
-    const opts = { body, tag, renotify: !!tag, icon: document.querySelector('link[rel="apple-touch-icon"]')?.href, data: { url: location.href } };
+    // Limpio: título corto, una línea de texto, el logo y (en Android) las tijeras en la barra de estado
+    const opts = { body, tag, renotify: !!tag, icon: document.querySelector('link[rel="apple-touch-icon"]')?.href, badge: `${BASE || '.'}/assets/img/badge-96.png`, data: { url: location.href } };
     try {
       const reg = await navigator.serviceWorker?.getRegistration();
       if (reg) { await reg.showNotification(title, opts); return true; }
@@ -396,7 +424,7 @@
   window.UI = {
     WA, waBtn,
     icon, api, esc, pad, hm, toMin, label12, hourLabel, parseDate, fmtDate, addDays, longDate, cap,
-    toast, overlay, confirmDialog, avatar, waLink, slidePill, enhanceSelects, enhanceSelect, enhanceCombo, closeDD, BASE, CSRF,
+    toast, overlay, confirmDialog, avatar, waLink, slidePill, slideOut, slideIn, reduceMotion, enhanceSelects, enhanceSelect, enhanceCombo, closeDD, BASE, CSRF,
     get openCount() { return openCount; },
     app: { install, standalone, isIOS, get canPrompt() { return !!installEvt; } },
     notify, notifyOn, notifySupported, NOTIFY_KEY,

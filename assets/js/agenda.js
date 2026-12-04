@@ -17,9 +17,22 @@
   const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const SECTIONS = ['home', 'barbers', 'agenda', 'share', 'settings', 'appt'];
   const HASHES_START = { agenda: 'agenda', barbers: 'barberos', share: 'compartir', settings: 'ajustes' };
-  // Una cita puede llevar varios servicios: "corte,barba,cejas"
-  const SVC = { corte: 'Corte', barba: 'Barba', cejas: 'Cejas' };
-  const svcArr = (s) => (s === 'ambos' ? ['corte', 'barba'] : String(s || '').split(',').filter((k) => SVC[k]));
+  // Una cita puede llevar varios servicios: "corte,barba,cejas". La lista se edita en Ajustes → Servicios
+  // (sin lista del servidor —versión PHP— quedan corte, barba y cejas con los minutos de Ajustes).
+  let SERVICES = [];
+  const SVC = {}; // id → nombre de todos (también apagados o borrados, para nombrar citas viejas)
+  function setServices(list) {
+    const s = BOOT.settings || {};
+    SERVICES = list?.length ? list : [
+      { id: 'corte', name: 'Corte', sub: 'Tijera o máquina', dur: +s.default_duration || 30, on: true, base: true },
+      { id: 'barba', name: 'Barba', sub: 'Perfilado con navaja', dur: +s.barba_duration || 20, on: true, base: true },
+      { id: 'cejas', name: 'Cejas', sub: 'Perfilado de cejas', dur: +s.cejas_duration || 5, on: true, base: true },
+    ];
+    Object.keys(SVC).forEach((k) => delete SVC[k]);
+    SERVICES.forEach((x) => { SVC[x.id] = x.name; });
+  }
+  setServices(BOOT.services);
+  const svcArr = (s) => (s === 'ambos' ? ['corte', 'barba'] : String(s || '').split(',')).filter((k) => SVC[k]);
   const svcLabel = (s) => { const n = svcArr(s).map((k) => SVC[k].toLowerCase()); const last = n.pop() || ''; const t = n.length ? `${n.join(', ')} y ${last}` : last; return t.charAt(0).toUpperCase() + t.slice(1); };
   const EASE = 'cubic-bezier(.4, 0, .2, 1)';
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -96,8 +109,11 @@
   function notifyNew(d) {
     if (state.lastId !== null) {
       d.recent.filter((r) => r.id > state.lastId).reverse().forEach((r) => {
-        toast(`Nueva reserva: ${r.name} con ${r.barber} · ${r.when}`, 'accent', 8000);
-        if (document.hidden) UI.notify('Nueva reserva', `${r.name} con ${r.barber} · ${r.when}`, 'new-' + r.id);
+        // Limpio: quién y cuándo; el barbero sólo si ya tiene
+        const when = String(r.when || '').replace(/^(Hoy|Mañana) (?!·)/, '$1 · ');
+        const body = [r.name, when, r.barber].filter(Boolean).join(' · ');
+        toast(`Nueva cita · ${body}`, 'accent', 8000);
+        if (document.hidden) UI.notify('Nueva cita', body, 'new-' + r.id);
       });
     }
     state.lastId = Math.max(state.lastId ?? 0, d.last_id);
@@ -316,10 +332,10 @@
       if (left > alertMin || left < -5 || state.alerted.has(a.id)) continue;
       state.alerted.add(a.id);
       sessionStorage.setItem('agenda.alerted', JSON.stringify([...state.alerted]));
-      const msg = `${first(a.name)} no ha confirmado · ${label12(a.start_min)} (faltan ${Math.max(left, 0)} min)`;
-      toast(msg, 'accent', 12000, a.phone ? { label: 'WhatsApp', run: () => { window.open(confirmLink(a), '_blank'); markSent(a); } } : null);
+      const msg = `${first(a.name)} · ${label12(a.start_min)} · en ${Math.max(left, 0)} min`;
+      toast(`Sin confirmar · ${msg}`, 'accent', 12000, a.phone ? { label: 'WhatsApp', run: () => { window.open(confirmLink(a), '_blank'); markSent(a); } } : null);
       navigator.vibrate?.([120, 80, 120]);
-      if (document.hidden) UI.notify('Cita por confirmar', msg, 'conf-' + a.id);
+      if (document.hidden) UI.notify('Cita sin confirmar', msg, 'conf-' + a.id);
     }
   }
 
@@ -708,8 +724,8 @@
   /** Minutos del servicio con ese barbero (0 = por asignar: tiempos generales). */
   function durFor(barberId, svc = 'corte') {
     const b = barberId ? barberById(barberId) : null;
-    const unit = b?.durations || { corte: +state.settings.default_duration || 30, barba: +state.settings.barba_duration || 20, cejas: +state.settings.cejas_duration || 5 };
-    return svcArr(svc).reduce((t, k) => t + (unit[k] || 0), 0);
+    const gen = Object.fromEntries(SERVICES.map((x) => [x.id, x.dur]));
+    return svcArr(svc).reduce((t, k) => t + (b?.durations?.[k] || gen[k] || 0), 0);
   }
   const phoneFmt = (p) => { p = String(p || '').replace(/\D/g, ''); return p.length === 10 ? `${p.slice(0, 3)} ${p.slice(3, 6)} ${p.slice(6)}` : p; };
 
@@ -829,7 +845,7 @@
         <label class="field only-cita" ${v.kind === 'bloqueo' || readMode ? 'hidden' : ''}><span>Cliente</span><input name="name" value="${esc(v.name)}" placeholder="Nombre del cliente" maxlength="120"></label>
         <label class="field only-cita" ${v.kind === 'bloqueo' || readMode ? 'hidden' : ''}><span>Teléfono</span><input name="phone" type="tel" inputmode="tel" value="${esc(v.phone)}" placeholder="10 dígitos" maxlength="20"></label>
         <div class="field only-cita" ${v.kind === 'bloqueo' || readMode ? 'hidden' : ''}><span>Servicio</span>
-          <div class="seg svc-seg">${Object.keys(SVC).map((k) => `<button type="button" data-svc="${k}" class="${svcArr(svc).includes(k) ? 'on' : ''}" aria-pressed="${svcArr(svc).includes(k)}">${SVC[k]}</button>`).join('')}</div></div>
+          <div class="seg svc-seg">${SERVICES.filter((x) => (x.on && !x.del) || svcArr(svc).includes(x.id)).map(({ id: k }) => `<button type="button" data-svc="${k}" class="${svcArr(svc).includes(k) ? 'on' : ''}" aria-pressed="${svcArr(svc).includes(k)}">${esc(SVC[k])}</button>`).join('')}</div></div>
         <label class="field" ${readMode ? 'hidden' : ''}><span>Barbero</span><select name="barber_id">${opts}</select></label>
         <div class="grid-2">
           <label class="field"><span>Fecha</span><input type="date" name="date" value="${date}" required></label>
@@ -909,8 +925,8 @@
         status: a?.status || 'confirmada',
       };
       if (!body.date || !body.start) return toast('Elige la fecha y la hora.', 'error');
-      if (body.duration < 5) { f.duration.focus(); return toast('Escribe la duración en minutos.', 'error'); }
-      if (kind === 'cita' && !body.name) { f.name.focus(); return toast('Escribe el nombre del cliente.', 'error'); }
+      if (body.duration < 5) { return toast('Escribe la duración en minutos.', 'error'); }
+      if (kind === 'cita' && !body.name) { return toast('Escribe el nombre del cliente.', 'error'); }
       saveBtn.disabled = true;
       try {
         await api('/api/admin/appointments', { body });
@@ -1164,7 +1180,7 @@
     const saveBtn = $('[data-save]', f);
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!f.name.value.trim()) { f.name.focus(); return toast('Escribe el nombre del barbero.', 'error'); }
+      if (!f.name.value.trim()) { return toast('Escribe el nombre del barbero.', 'error'); }
       const own = f.own_schedule.checked;
       const schedule = {};
       for (const r of own ? $$('.sched-row', f) : []) {
@@ -1172,9 +1188,9 @@
         if (s.on && (!s.start || !s.end || s.end <= s.start)) return toast(`Revisa el horario del ${DAY_NAMES[r.dataset.day].toLowerCase()}.`, 'error', 5000);
         schedule[r.dataset.day] = s;
       }
-      if (!(+f.dur_corte.value >= 5)) { f.dur_corte.focus(); return toast('Escribe los minutos de un corte.', 'error'); }
-      if (!(+f.dur_barba.value >= 5)) { f.dur_barba.focus(); return toast('Escribe los minutos de una barba.', 'error'); }
-      if (!(+f.dur_cejas.value >= 5)) { f.dur_cejas.focus(); return toast('Escribe los minutos de cejas (mínimo 5).', 'error'); }
+      if (!(+f.dur_corte.value >= 5)) { return toast('Escribe los minutos de un corte.', 'error'); }
+      if (!(+f.dur_barba.value >= 5)) { return toast('Escribe los minutos de una barba.', 'error'); }
+      if (!(+f.dur_cejas.value >= 5)) { return toast('Escribe los minutos de cejas (mínimo 5).', 'error'); }
       const bs = f.break_start.value, be = f.break_end.value;
       if ((bs || be) && (!bs || !be || be <= bs)) return toast('Revisa la hora de comida.', 'error', 5000);
       const fd = new FormData();
@@ -1269,13 +1285,12 @@
         <p class="field-note">En Google Maps mantén presionado tu local y copia los números que aparecen.</p>
       </div>
       <div class="card panel form">
+        <div class="section-t">Servicios</div>
+        <div class="svc-sum" data-svcsum>${svcSummary()}</div>
+        <button class="btn" type="button" data-svcedit>${icon('sliders', 15)} Editar servicios</button>
+      </div>
+      <div class="card panel form">
         <div class="section-t">Reservas</div>
-        <div class="grid-3">
-          <label class="field"><span>Corte</span><input name="default_duration" inputmode="numeric" maxlength="3" value="${esc(s.default_duration)}" autocomplete="off"></label>
-          <label class="field"><span>Barba</span><input name="barba_duration" inputmode="numeric" maxlength="3" value="${esc(s.barba_duration || 20)}" autocomplete="off"></label>
-          <label class="field"><span>Cejas</span><input name="cejas_duration" inputmode="numeric" maxlength="3" value="${esc(s.cejas_duration || 5)}" autocomplete="off"></label>
-        </div>
-        <p class="field-note" style="margin-top:-6px">Tiempos generales para corte, barba y cejas. Puedes configurar sus tiempos en <button class="mini-link" type="button" data-team>Barberos</button>.</p>
         <label class="field"><span>Tiempo de anticipación para agendar cita</span><select name="min_notice">
           ${noticeOpts(s.min_notice, opt)}</select></label>
         <p class="field-note" style="margin-top:-6px">El tiempo con anticipación que tiene tu cliente para agendar la cita.</p>
@@ -1303,7 +1318,7 @@
         <div class="section-t">App</div>
         ${UI.app.standalone()
           ? `<p class="field-note">${icon('check', 14)} Ya la estás usando como app.</p>`
-          : `<p class="field-note">Instala el panel para abrirlo desde tu pantalla de inicio, como cualquier app.</p>
+          : `<p class="field-note">Instala la app de la barbería en tu pantalla de inicio. Es la misma que usan tus clientes; para entrar al panel toca "Acceso barberos" al final de la página.</p>
              <button class="btn btn-primary" type="button" data-install>${icon('smartphone', 15)} Instalar app</button>`}
       </div>
       <div class="panel-foot">
@@ -1322,10 +1337,7 @@
     bindNotify(f);
     $('[data-install]', f)?.addEventListener('click', () => UI.app.install());
     enhanceSelects(f);
-    enhanceCombo(f.default_duration, DURS, 'min');
-    enhanceCombo(f.barba_duration, [10, 15, 20, 25, 30], 'min');
-    enhanceCombo(f.cejas_duration, [5, 10, 15], 'min');
-    [f.default_duration, f.barba_duration, f.cejas_duration].forEach((x) => x.addEventListener('input', () => { x.value = x.value.replace(/\D/g, ''); }));
+    $('[data-svcedit]', f).addEventListener('click', editServices);
     $$('[data-team]', f).forEach((x) => x.addEventListener('click', () => showSection('barbers')));
     $$('.day-chips .chip', f).forEach((c) => c.addEventListener('click', () => {
       c.classList.toggle('on');
@@ -1348,9 +1360,6 @@
       e.preventDefault();
       const data = Object.fromEntries(new FormData(f));
       data.shop_days = $$('.day-chips .chip.on', f).map((c) => +c.dataset.day);
-      if (!(+data.default_duration >= 5)) { f.default_duration.focus(); return toast('Escribe los minutos de un corte.', 'error'); }
-      if (!(+data.barba_duration >= 5)) { f.barba_duration.focus(); return toast('Escribe los minutos de una barba.', 'error'); }
-      if (!(+data.cejas_duration >= 5)) { f.cejas_duration.focus(); return toast('Escribe los minutos de cejas (mínimo 5).', 'error'); }
       if (!data.shop_days.length) return toast('Elige al menos un día que abra la barbería.', 'error');
       if (data.shop_close <= data.shop_open) return toast('La hora de cierre debe ser después de la apertura.', 'error');
       const btn = $('[data-save]', f);
@@ -1373,6 +1382,87 @@
     if (cur && !list.includes(+cur)) list.push(+cur);
     const txt = (m) => (m < 60 ? `${m} minutos` : m === 60 ? '1 hora' : m === 90 ? '1 hora y media' : m === 1440 ? '1 día' : m % 60 ? `${m} minutos` : `${m / 60} horas`);
     return list.sort((x, y) => x - y).map((m) => opt(m, cur, txt(m))).join('');
+  }
+
+  // ---------- Servicios: los que el cliente puede elegir y sus minutos generales ----------
+  function svcSummary() {
+    const list = SERVICES.filter((x) => !x.del);
+    return `<div class="svc-rows">${list.map((x) => `<div class="svc-row ${x.on ? '' : 'off'}"><span class="t"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span><span class="m">${x.on ? `${x.dur} min` : 'Apagado'}</span></div>`).join('')}</div>
+      <p class="field-note">Tiempos generales de cada servicio. Los minutos de corte, barba y cejas de cada barbero se ajustan en <button class="mini-link" type="button" data-team>Barberos</button>.</p>`;
+  }
+  function paintSvcSummary() {
+    const box = $('[data-svcsum]');
+    if (!box) return;
+    box.innerHTML = svcSummary();
+    $$('[data-team]', box).forEach((x) => x.addEventListener('click', () => showSection('barbers')));
+  }
+  function editServices() {
+    const rows = SERVICES.filter((x) => !x.del).map((x) => ({ ...x }));
+    const m = UI.overlay({
+      title: 'Servicios',
+      body: `<p class="field-note" style="margin:0 0 14px">Tiempos generales de cada servicio. Corte, barba y cejas también se ajustan por barbero en Barberos. Los clientes no ven los minutos.</p>
+        <div class="svc-ed" data-rows></div>
+        <button class="btn btn-block" type="button" data-add>${icon('plus', 15)} Agregar servicio</button>`,
+      footer: '<button class="btn btn-ghost" type="button" data-close>Cancelar</button><span class="spacer"></span><button class="btn btn-primary" type="button" data-save>Guardar servicios</button>',
+    });
+    const box = $('[data-rows]', m.el);
+    const row = (x, i) => `<div class="svc-ed-row" data-i="${i}">
+        <div class="svc-ed-top">
+          <label class="field"><span>Servicio</span><input name="name" value="${esc(x.name)}" maxlength="40" placeholder="Ej. Tinte" autocomplete="off"></label>
+          <label class="field svc-ed-min"><span>Minutos</span><input name="dur" inputmode="numeric" maxlength="3" value="${x.dur || ''}" autocomplete="off"></label>
+        </div>
+        <label class="field"><span>Descripción <small>(opcional)</small></span><input name="sub" value="${esc(x.sub || '')}" maxlength="60" placeholder="La ve el cliente debajo del nombre" autocomplete="off"></label>
+        <div class="svc-ed-foot">
+          <label class="switch"><input type="checkbox" name="on" ${x.on !== false ? 'checked' : ''}><i></i>Los clientes lo pueden elegir</label>
+          ${x.base ? '' : `<button class="btn btn-sm btn-ghost" type="button" data-del>${icon('trash', 14)} Quitar</button>`}
+        </div></div>`;
+    const read = () => $$('.svc-ed-row', box).forEach((el) => {
+      const x = rows[+el.dataset.i];
+      x.name = $('[name=name]', el).value.trim();
+      x.sub = $('[name=sub]', el).value.trim();
+      x.dur = +$('[name=dur]', el).value || 0;
+      x.on = $('[name=on]', el).checked;
+    });
+    const paint = () => {
+      box.innerHTML = rows.map(row).join('');
+      $$('[name=dur]', box).forEach((inp) => {
+        enhanceCombo(inp, [5, 10, 15, 20, 25, 30, 40, 45, 60], 'min');
+        inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, ''); });
+      });
+    };
+    paint();
+    box.addEventListener('click', (e) => {
+      const d = e.target.closest('[data-del]');
+      if (!d) return;
+      read();
+      rows.splice(+d.closest('.svc-ed-row').dataset.i, 1);
+      paint();
+    });
+    $('[data-add]', m.el).addEventListener('click', () => {
+      read();
+      rows.push({ id: '', name: '', sub: '', dur: 30, on: true, base: false });
+      paint();
+      box.lastElementChild.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    $('[data-save]', m.el).addEventListener('click', async (e) => {
+      read();
+      const bad = rows.find((x) => !x.name);
+      if (bad) return toast('Escribe el nombre de cada servicio.', 'error');
+      const short = rows.find((x) => !(x.dur >= 5 && x.dur <= 480));
+      if (short) return toast(`Escribe los minutos de "${short.name}" (de 5 a 480).`, 'error');
+      if (!rows.some((x) => x.on)) return toast('Deja al menos un servicio que los clientes puedan elegir.', 'error');
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const r = await api('/api/admin/services', { body: { services: rows.map(({ id, name, sub, dur, on }) => ({ id, name, sub, dur, on })) } });
+        state.settings = r.settings;
+        setServices(r.services);
+        paintSvcSummary();
+        m.close();
+        toast('Servicios guardados');
+        load({ silent: true });
+      } catch (err) { toast(err.message, 'error', 5000); btn.disabled = false; }
+    });
   }
 
   /** Portada del cliente: texto en vivo y foto de fondo (se sube al elegirla). */
@@ -1432,14 +1522,14 @@
         if (p === 'default') p = await Notification.requestPermission();
         if (p === 'granted') {
           localStorage.setItem(UI.NOTIFY_KEY, '1');
-          UI.notify('Avisos activados', 'Así te avisaremos de las reservas nuevas.', 'test');
+          UI.notify('Avisos activados', 'Aquí te avisaremos de cada cita nueva.', 'test');
           toast('Avisos activados');
         } else toast('No se dio permiso para los avisos.', 'error');
       } else localStorage.setItem(UI.NOTIFY_KEY, '0');
       paint();
     });
     test.addEventListener('click', async () => {
-      if (!(await UI.notify('Nueva reserva', 'Juan Pérez con Luis · Hoy 5:30 pm', 'test'))) toast('No se pudo mostrar el aviso.', 'error');
+      if (!(await UI.notify('Nueva cita', 'Juan Pérez · Hoy · 5:30 pm · Luis', 'test'))) toast('No se pudo mostrar el aviso.', 'error');
     });
     paint();
   }
@@ -1501,7 +1591,6 @@
     document.body.classList.toggle('in-appt', name === 'appt'); // la cita tapa la barra de abajo
     $('#fab').classList.toggle('hide', name !== 'agenda'); // el + sólo en la Agenda
     const enter = () => {
-      outEl.hidden = true;
       inEl.hidden = false;
       window.scrollTo({ top: 0 });
       if (name === 'barbers') showBarberList();
@@ -1517,10 +1606,13 @@
       after?.();
       // Sin doble animación: el contenido ya entra con el apartado
       $$('.enter', inEl).forEach((x) => x.classList.remove('enter'));
-      if (!reduceMotion && !instant) inEl.animate([{ transform: `translateX(${dir * 14}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.16, 1, .3, 1)' });
     };
-    if (reduceMotion || instant) { enter(); return; }
-    outEl.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${-dir * 10}px)`, opacity: 0 }], { duration: 120, easing: 'cubic-bezier(.4, 0, 1, 1)' }).onfinish = enter;
+    if (reduceMotion || instant) { outEl.hidden = true; enter(); return; }
+    // El apartado anterior se desliza hacia un lado mientras el nuevo entra del otro
+    $$('[data-section].leaving').forEach((x) => { x.getAnimations().forEach((a) => a.finish()); });
+    UI.slideOut(outEl, dir, { done: () => { if (state.section !== outEl.dataset.section) outEl.hidden = true; } });
+    enter();
+    UI.slideIn(inEl, dir);
   }
   function syncNav(from, to) {
     const group = $('#nav');
