@@ -85,3 +85,7 @@ CREATE TABLE IF NOT EXISTS app_keys (
 );
 ALTER TABLE push_subs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_keys ENABLE ROW LEVEL SECURITY;
+
+-- Avisos sólo para administradores: rol en users y pase firmado por teléfono
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'admin';
+ALTER TABLE push_subs ADD COLUMN IF NOT EXISTS session TEXT;

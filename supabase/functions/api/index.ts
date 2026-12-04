@@ -621,9 +621,11 @@ async function requireAdmin(req) {
   if (!body || !sig || sig !== (await hmac(body))) throw err('Inicia sesión para entrar al panel.', 401);
   let p;
   try { p = JSON.parse(unb64u(body)); } catch { throw err('Inicia sesión para entrar al panel.', 401); }
+  if (p.k) throw err('Inicia sesión para entrar al panel.', 401); // un pase de avisos no sirve como sesión
   if (!p.exp || p.exp < Date.now()) throw err('Tu sesión terminó. Inicia sesión de nuevo.', 401);
-  const [u] = await sql`select id, name, username from users where id = ${p.uid}`;
+  const [u] = await sql`select id, name, username, role from users where id = ${p.uid}`;
   if (!u) throw err('Tu usuario ya no existe.', 401);
+  if (u.role !== 'admin') throw err('Tu cuenta no es de administrador.', 403);
   return u;
 }
 const hashOk = (pass, hash) => bcrypt.compareSync(pass, String(hash).replace(/^\$2y\$/, () => '$2b$'));
@@ -645,16 +647,17 @@ async function authRoute(path, method, body) {
       await db`lock table users in exclusive mode`;
       const [{ n }] = await db`select count(*)::int as n from users`;
       if (n > 0) throw err('El administrador ya existe. Inicia sesión.', 409);
-      const [u] = await db`insert into users (name, username, password_hash) values (${name || username}, ${username}, ${bcrypt.hashSync(password, 10)}) returning id, name, username`;
+      const [u] = await db`insert into users (name, username, password_hash, role) values (${name || username}, ${username}, ${bcrypt.hashSync(password, 10)}, 'admin') returning id, name, username`;
       return { ok: true, ...(await makeToken(u)) };
     });
   }
   if (path === 'auth/login') {
-    const [u] = await sql`select id, name, username, password_hash from users where username = ${username}`;
+    const [u] = await sql`select id, name, username, password_hash, role from users where username = ${username}`;
     if (!u || !hashOk(password, u.password_hash)) {
       await new Promise((r) => setTimeout(r, 700)); // frena a quien prueba contraseñas
       throw err('Usuario o contraseña incorrectos.', 401);
     }
+    if (u.role !== 'admin') throw err('Tu cuenta no es de administrador.', 403);
     await sql`update users set last_login_at = ${nowTs()} where id = ${u.id}`;
     return { ok: true, ...(await makeToken(u)) };
   }
@@ -714,9 +717,33 @@ async function vapidJwt(aud, v) {
   const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, v.key, bytes(`${head}.${body}`)));
   return `${head}.${body}.${b64uB(sig)}`;
 }
-/** Manda el aviso a todos los teléfonos suscritos (o sólo a uno); borra los que ya no existen. */
+// Cada teléfono guarda un pase firmado por el servidor al registrarlo con una sesión de administrador
+// (dura 30 días y se renueva cada vez que ese administrador abre el panel). Antes de mandar cada
+// aviso se verifica la firma, que el pase sea de ese teléfono y de ese usuario, que no haya vencido
+// y que el usuario siga existiendo con rol de administrador. Si algo falla, ese teléfono se borra.
+const PUSH_DAYS = 30;
+const epHash = async (endpoint) => b64uB(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes(endpoint)))).slice(0, 22);
+async function pushPass(uid, endpoint) {
+  const body = b64u(JSON.stringify({ uid, ep: await epHash(endpoint), exp: Date.now() + PUSH_DAYS * 86400000, k: 'push' }));
+  return `${body}.${await hmac(body)}`;
+}
+async function pushPassOk(s) {
+  const [body, sig] = String(s.session || '').split('.');
+  if (!body || !sig || sig !== (await hmac(body))) return false;
+  let p;
+  try { p = JSON.parse(unb64u(body)); } catch { return false; }
+  return p.k === 'push' && p.uid === Number(s.user_id) && p.exp > Date.now() && p.ep === (await epHash(s.endpoint)) && s.role === 'admin';
+}
+/** Manda el aviso sólo a teléfonos de administradores con pase válido (o sólo a uno); borra los demás. */
 async function pushAll(msg, onlyEndpoint = null) {
-  const subs = onlyEndpoint ? await sql`select * from push_subs where endpoint = ${onlyEndpoint}` : await sql`select * from push_subs`;
+  const all = onlyEndpoint
+    ? await sql`select s.*, u.role from push_subs s left join users u on u.id = s.user_id where s.endpoint = ${onlyEndpoint}`
+    : await sql`select s.*, u.role from push_subs s left join users u on u.id = s.user_id`;
+  const subs = [];
+  for (const s of all) {
+    if (await pushPassOk(s)) subs.push(s);
+    else await sql`delete from push_subs where id = ${s.id}`; // sin sesión de administrador válida: no recibe nada
+  }
   if (!subs.length) return 0;
   const v = await vapid();
   const payload = bytes(JSON.stringify(msg));
@@ -767,6 +794,7 @@ async function pushRoute(path, body, me) {
   const s = body?.subscription || {};
   const endpoint = String(s.endpoint || body?.endpoint || '');
   if (!/^https:\/\//.test(endpoint)) throw err('No se recibió el teléfono para los avisos.', 422);
+  // (me ya pasó requireAdmin: sesión firmada vigente de un usuario con rol de administrador)
   if (path === 'admin/push/unsubscribe') {
     await sql`delete from push_subs where endpoint = ${endpoint}`;
     return { ok: true };
@@ -774,11 +802,14 @@ async function pushRoute(path, body, me) {
   if (path === 'admin/push/subscribe') {
     const p256dh = String(s.keys?.p256dh || ''), auth = String(s.keys?.auth || '');
     if (!p256dh || !auth) throw err('El navegador no dio las llaves para los avisos.', 422);
-    await sql`insert into push_subs (endpoint, p256dh, auth, user_id) values (${endpoint}, ${p256dh}, ${auth}, ${me.id})
-      on conflict (endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth, user_id = excluded.user_id`;
+    const session = await pushPass(me.id, endpoint);
+    await sql`insert into push_subs (endpoint, p256dh, auth, user_id, session) values (${endpoint}, ${p256dh}, ${auth}, ${me.id}, ${session})
+      on conflict (endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth, user_id = excluded.user_id, session = excluded.session`;
     return { ok: true };
   }
   if (path === 'admin/push/test') {
+    const [mine] = await sql`select id from push_subs where endpoint = ${endpoint} and user_id = ${me.id}`;
+    if (!mine) throw err('Este teléfono no tiene los avisos activados con tu cuenta. Desactívalos y vuelve a activarlos.', 422);
     const n = await pushAll({ title: 'Nueva cita', body: 'Juan Pérez · Hoy · 5:30 pm · Luis', tag: 'test', url: './admin#agenda' }, endpoint);
     if (!n) throw err('No se pudo mandar el aviso a este teléfono. Desactiva y vuelve a activar los avisos.', 422);
     return { ok: true };

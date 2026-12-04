@@ -58,10 +58,17 @@
     }
   };
 
-  // "Salir" del panel: borra la sesión y regresa a la página de clientes
+  // "Salir" del panel: este teléfono deja de recibir avisos, se borra la sesión y regresa a la página de clientes
   const realSubmit = HTMLFormElement.prototype.submit;
   HTMLFormElement.prototype.submit = function () {
-    if (/admin\/logout/.test(this.getAttribute('action') || '')) { setSession(null); location.href = './'; return; }
+    if (/admin\/logout/.test(this.getAttribute('action') || '')) {
+      (async () => {
+        try { await Promise.race([window.UI?.pushUnsubscribe?.(), new Promise((r) => setTimeout(r, 2500))]); } catch { /* se borra solo al vencer */ }
+        setSession(null);
+        location.href = './';
+      })();
+      return;
+    }
     return realSubmit.call(this);
   };
 
