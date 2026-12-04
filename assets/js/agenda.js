@@ -15,8 +15,8 @@
   const DAY_NAMES = { 0: 'Domingo', 1: 'Lunes', 2: 'Martes', 3: 'Miércoles', 4: 'Jueves', 5: 'Viernes', 6: 'Sábado' };
   const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-  const SECTIONS = ['home', 'barbers', 'agenda', 'share', 'settings', 'appt'];
-  const HASHES_START = { agenda: 'agenda', barbers: 'barberos', share: 'compartir', settings: 'ajustes' };
+  const SECTIONS = ['home', 'barbers', 'agenda', 'share', 'settings', 'services', 'appt'];
+  const HASHES_START = { agenda: 'agenda', barbers: 'barberos', share: 'compartir', settings: 'ajustes', services: 'servicios' };
   // Una cita puede llevar varios servicios: "corte,barba,cejas". La lista se edita en Ajustes → Servicios
   // (sin lista del servidor —versión PHP— quedan corte, barba y cejas con los minutos de Ajustes).
   let SERVICES = [];
@@ -1337,7 +1337,7 @@
     bindNotify(f);
     $('[data-install]', f)?.addEventListener('click', () => UI.app.install());
     enhanceSelects(f);
-    $('[data-svcedit]', f).addEventListener('click', editServices);
+    $('[data-svcedit]', f).addEventListener('click', () => showSection('services'));
     $$('[data-team]', f).forEach((x) => x.addEventListener('click', () => showSection('barbers')));
     $$('.day-chips .chip', f).forEach((c) => c.addEventListener('click', () => {
       c.classList.toggle('on');
@@ -1390,21 +1390,26 @@
     return `<div class="svc-rows">${list.map((x) => `<div class="svc-row ${x.on ? '' : 'off'}"><span class="t"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span><span class="m">${x.on ? `${x.dur} min` : 'Apagado'}</span></div>`).join('')}</div>
       <p class="field-note">Tiempos generales de cada servicio. Los minutos de corte, barba y cejas de cada barbero se ajustan en <button class="mini-link" type="button" data-team>Barberos</button>.</p>`;
   }
-  function paintSvcSummary() {
-    const box = $('[data-svcsum]');
-    if (!box) return;
-    box.innerHTML = svcSummary();
-    $$('[data-team]', box).forEach((x) => x.addEventListener('click', () => showSection('barbers')));
-  }
-  function editServices() {
+  /** Ajustes → Servicios: apartado propio a pantalla completa (con su flecha para regresar). */
+  function renderServices() {
     const rows = SERVICES.filter((x) => !x.del).map((x) => ({ ...x }));
-    const m = UI.overlay({
-      title: 'Servicios',
-      body: `<p class="field-note" style="margin:0 0 14px">Tiempos generales de cada servicio. Corte, barba y cejas también se ajustan por barbero en Barberos. Los clientes no ven los minutos.</p>
-        <div class="svc-ed" data-rows></div>
-        <button class="btn btn-block" type="button" data-add>${icon('plus', 15)} Agregar servicio</button>`,
-      footer: '<button class="btn btn-ghost" type="button" data-close>Cancelar</button><span class="spacer"></span><button class="btn btn-primary" type="button" data-save>Guardar servicios</button>',
-    });
+    const back = () => showSection('settings');
+    $('#svcHead').innerHTML = `<button class="icon-btn line" type="button" data-back aria-label="Volver a Ajustes">${icon('arrow-left')}</button>
+      <div><h1>Servicios</h1><p>Lo que pueden elegir tus clientes</p></div>`;
+    $('[data-back]', $('#svcHead')).addEventListener('click', back);
+    const page = $('#svcBody');
+    page.innerHTML = `<div class="enter">
+      <p class="field-note svc-intro">Tiempos generales de cada servicio. Corte, barba y cejas también se ajustan por barbero en <button class="mini-link" type="button" data-team>Barberos</button>. Los clientes no ven los minutos.</p>
+      <div class="svc-ed" data-rows></div>
+      <button class="btn btn-block svc-add" type="button" data-add>${icon('plus', 15)} Agregar servicio</button>
+      <div class="panel-foot">
+        <button class="btn" type="button" data-cancel>Cancelar</button>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" type="button" data-save>Guardar servicios</button>
+      </div></div>`;
+    const m = { el: page };
+    $('[data-cancel]', page).addEventListener('click', back);
+    $('[data-team]', page).addEventListener('click', () => showSection('barbers'));
     const box = $('[data-rows]', m.el);
     const row = (x, i) => `<div class="svc-ed-row" data-i="${i}">
         <div class="svc-ed-top">
@@ -1457,8 +1462,7 @@
         const r = await api('/api/admin/services', { body: { services: rows.map(({ id, name, sub, dur, on }) => ({ id, name, sub, dur, on })) } });
         state.settings = r.settings;
         setServices(r.services);
-        paintSvcSummary();
-        m.close();
+        back(); // Ajustes se vuelve a dibujar con la lista nueva
         toast('Servicios guardados');
         load({ silent: true });
       } catch (err) { toast(err.message, 'error', 5000); btn.disabled = false; }
@@ -1576,7 +1580,7 @@
   //  Navegación entre apartados
   // =====================================================================
   // El apartado queda en la dirección (#agenda, #ajustes…) para que al recargar se quede ahí
-  const HASHES = { home: '', agenda: 'agenda', barbers: 'barberos', share: 'compartir', settings: 'ajustes' };
+  const HASHES = { home: '', agenda: 'agenda', barbers: 'barberos', share: 'compartir', settings: 'ajustes', services: 'servicios' };
   function showSection(name, after, { instant = false } = {}) {
     const cur = state.section;
     UI.closeDD();
@@ -1588,13 +1592,14 @@
     state.section = name;
     syncNav(cur, name);
     document.body.classList.toggle('in-agenda', name === 'agenda');
-    document.body.classList.toggle('in-appt', name === 'appt'); // la cita tapa la barra de abajo
+    document.body.classList.toggle('in-appt', name === 'appt' || name === 'services'); // pantalla completa: tapa la barra de abajo
     $('#fab').classList.toggle('hide', name !== 'agenda'); // el + sólo en la Agenda
     const enter = () => {
       inEl.hidden = false;
       window.scrollTo({ top: 0 });
       if (name === 'barbers') showBarberList();
       if (name === 'settings') renderSettings();
+      if (name === 'services') renderServices();
       if (name === 'share') renderShare();
       if (name === 'agenda') {
         renderViews();
@@ -1617,7 +1622,7 @@
   function syncNav(from, to) {
     const group = $('#nav');
     // La cita cuelga del apartado desde donde se abrió
-    const navOf = (s) => (s === 'appt' ? state.apptBack : s);
+    const navOf = (s) => (s === 'appt' ? state.apptBack : s === 'services' ? 'settings' : s);
     const f = navOf(from), t = navOf(to);
     const fromEl = $(`[data-nav="${f}"]`, group), toEl = $(`[data-nav="${t}"]`, group);
     const small = (el) => el && el.classList.contains('nav-item');

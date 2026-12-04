@@ -1318,3 +1318,9 @@ body.page-white .sb-screen { background: #fff; }
   .input, .field input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]), .field select, .field textarea, .combo input, .who-pick select { font-size: 16px; }
   .sched-row input[type=time] { font-size: 16px !important; }
 }
+
+/* Ajustes → Servicios a pantalla completa */
+.svc-page .svc-intro { margin: 0 0 14px; }
+.svc-page .svc-add { margin-top: 2px; }
+.svc-page .sec-title p { margin: 2px 0 0; }
+@media (min-width: 900px) { .svc-page #svcBody { max-width: 720px; } }
