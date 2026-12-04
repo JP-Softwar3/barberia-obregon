@@ -1,7 +1,7 @@
 /* Service worker: permite instalar la página como app (iPhone y Android)
    y abrirla sin conexión con lo último que se vio. Los datos (/api/) siempre
    se piden en vivo. */
-const CACHE = 'barberia-v2';
+const CACHE = 'barberia-v3';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -45,14 +45,31 @@ self.addEventListener('fetch', (e) => {
   })());
 });
 
-// Al tocar un aviso se abre (o se enfoca) la app
+// Aviso que manda el servidor (cita nueva, cambiada o cancelada), aunque la app esté cerrada
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
+  const url = new URL(d.url || './admin#agenda', self.registration.scope).href;
+  e.waitUntil(self.registration.showNotification(d.title || 'Barbería Obregón', {
+    body: d.body || '',
+    tag: d.tag,
+    renotify: !!d.tag,
+    icon: new URL('assets/img/apple-touch-icon.png', self.registration.scope).href,
+    badge: new URL('assets/img/badge-96.png', self.registration.scope).href,
+    data: { url },
+  }));
+});
+
+// Al tocar un aviso se abre (o se enfoca) la app en el panel
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = e.notification.data?.url || self.registration.scope;
   e.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of list) {
-      if ('focus' in c) return c.focus();
+    const panel = list.find((c) => /\/admin/.test(c.url)) || list[0];
+    if (panel) {
+      if (!/\/admin/.test(panel.url) && 'navigate' in panel) { try { await panel.navigate(url); } catch { /* sin permiso */ } }
+      return panel.focus();
     }
     return self.clients.openWindow(url);
   })());

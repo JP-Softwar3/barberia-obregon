@@ -113,7 +113,8 @@
         const when = String(r.when || '').replace(/^(Hoy|Mañana) (?!·)/, '$1 · ');
         const body = [r.name, when, r.barber].filter(Boolean).join(' · ');
         toast(`Nueva cita · ${body}`, 'accent', 8000);
-        if (document.hidden) UI.notify('Nueva cita', body, 'new-' + r.id);
+        // Con avisos push el servidor ya lo mandó; si no, lo muestra la app mientras siga viva
+        if (document.hidden && !state.push) UI.notify('Nueva cita', body, 'new-' + r.id);
       });
     }
     state.lastId = Math.max(state.lastId ?? 0, d.last_id);
@@ -1515,8 +1516,8 @@
       note.textContent = iosTab ? 'En iPhone primero instala la app (abajo) y ábrela desde su ícono; ahí podrás activar los avisos.'
         : !sup ? 'Este navegador no permite avisos.'
           : perm === 'denied' ? 'Activa las notificaciones para recibir avisos en tiempo real.'
-            : UI.notifyOn() ? 'Te avisamos de reservas nuevas y de citas sin confirmar mientras la app esté abierta o en segundo plano.'
-              : 'Recibe un aviso en este teléfono cuando llegue una reserva nueva.';
+            : UI.notifyOn() ? (state.push ? 'Te avisamos de citas nuevas, cambios y cancelaciones, aunque la app esté cerrada.' : 'Te avisamos de citas nuevas mientras la app esté abierta o en segundo plano.')
+              : 'Recibe un aviso en este teléfono cuando agenden, cambien o cancelen una cita, aunque la app esté cerrada.';
     };
     sw.addEventListener('change', async () => {
       if (sw.checked) {
@@ -1524,13 +1525,30 @@
         if (p === 'default') p = await Notification.requestPermission();
         if (p === 'granted') {
           localStorage.setItem(UI.NOTIFY_KEY, '1');
-          UI.notify('Avisos activados', 'Aquí te avisaremos de cada cita nueva.', 'test');
-          toast('Avisos activados');
+          sw.disabled = true;
+          try {
+            // El servidor manda los avisos aunque la app esté cerrada
+            state.push = await UI.pushSubscribe();
+            if (state.push) await UI.pushTest().catch(() => UI.notify('Avisos activados', 'Aquí te avisaremos de cada cita nueva o cancelada.', 'test'));
+            else UI.notify('Avisos activados', 'Aquí te avisaremos de cada cita nueva.', 'test');
+            toast('Avisos activados');
+          } catch (err) {
+            state.push = false;
+            UI.notify('Avisos activados', 'Aquí te avisaremos de cada cita nueva.', 'test');
+            toast(`Avisos activados sólo con la app abierta: ${err.message}`, 'error', 7000);
+          }
         } else toast('No se dio permiso para los avisos.', 'error');
-      } else localStorage.setItem(UI.NOTIFY_KEY, '0');
+      } else {
+        localStorage.setItem(UI.NOTIFY_KEY, '0');
+        state.push = false;
+        UI.pushUnsubscribe().catch(() => {});
+      }
       paint();
     });
     test.addEventListener('click', async () => {
+      if (state.push) {
+        try { await UI.pushTest(); toast('Aviso enviado'); return; } catch (err) { toast(err.message, 'error', 6000); }
+      }
       if (!(await UI.notify('Nueva cita', 'Juan Pérez · Hoy · 5:30 pm · Luis', 'test'))) toast('No se pudo mostrar el aviso.', 'error');
     });
     paint();
@@ -1705,4 +1723,7 @@
   renderViews();
   renderOnly();
   load();
+  // Avisos activados en este teléfono: se renueva su registro en el servidor (por si cambió)
+  state.push = false;
+  if (UI.notifyOn() && UI.pushSupported()) UI.pushSubscribe().then((ok) => { state.push = !!ok; }).catch(() => { state.push = false; });
 })();

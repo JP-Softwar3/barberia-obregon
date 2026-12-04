@@ -394,8 +394,9 @@
     try { slots = (await slotsFor(date)).filter((s) => s.free); } catch (err) { box.innerHTML = `<p class="empty">${esc(err.message)}</p>`; return; }
     if (bk.step !== 2 || bk.date !== date || !$('[data-slots]')) return;
     const counts = PERIODS.map(([, a, z]) => slots.filter((s) => s.min >= a && s.min < z).length);
+    // La hora elegida decide el periodo sólo al abrir el paso; después manda lo que toque el cliente
     const inSlot = bk.slot ? PERIODS.find(([, a, z]) => bk.slot.min >= a && bk.slot.min < z)?.[0] : null;
-    if (inSlot) bk.period = inSlot;
+    if (inSlot && !bk.period) bk.period = inSlot;
     if (!bk.period || !counts[PERIODS.findIndex(([n]) => n === bk.period)]) bk.period = PERIODS[counts.findIndex((c) => c > 0)]?.[0] || 'Mañana';
     $$('[data-period]').forEach((b, i) => {
       b.disabled = !counts[i];

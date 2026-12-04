@@ -660,6 +660,131 @@ async function authRoute(path, method, body) {
   }
   throw err('No encontrado', 404);
 }
+// ---------- Avisos push al panel (Web Push con VAPID, sin servicios externos) ----------
+// Cuando un cliente agenda, cambia o cancela, el servidor manda el aviso directo a los
+// teléfonos del panel que activaron los avisos (aunque la app esté cerrada).
+// Las llaves VAPID se crean aquí la primera vez y se guardan en app_keys (nadie las ve).
+const bytes = (s) => new TextEncoder().encode(s);
+const b64uB = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64uB = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const concat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+async function hmac256(key, data) {
+  const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', k, data));
+}
+/** Cifrado aes128gcm de RFC 8291 (lo que exige Web Push). */
+async function encryptPush(uaPublic, authSecret, payload, fixed = null) {
+  const salt = fixed?.salt || crypto.getRandomValues(new Uint8Array(16));
+  const as = fixed?.keys || (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']));
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey('raw', as.publicKey));
+  const uaKey = await crypto.subtle.importKey('raw', uaPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, as.privateKey, 256));
+  const prkKey = await hmac256(authSecret, shared);
+  const ikm = await hmac256(prkKey, concat(bytes('WebPush: info\0'), uaPublic, asPublic, new Uint8Array([1])));
+  const prk = await hmac256(salt, ikm);
+  const cek = (await hmac256(prk, concat(bytes('Content-Encoding: aes128gcm\0'), new Uint8Array([1])))).slice(0, 16);
+  const nonce = (await hmac256(prk, concat(bytes('Content-Encoding: nonce\0'), new Uint8Array([1])))).slice(0, 12);
+  const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, concat(payload, new Uint8Array([2]))));
+  const head = new Uint8Array(21 + asPublic.length);
+  head.set(salt, 0);
+  new DataView(head.buffer).setUint32(16, 4096);
+  head[20] = asPublic.length;
+  head.set(asPublic, 21);
+  return concat(head, ct);
+}
+let vapidCache = null;
+/** Llaves VAPID del panel: se crean una sola vez. */
+async function vapid() {
+  if (vapidCache) return vapidCache;
+  let [row] = await sql`select v from app_keys where k = 'vapid'`;
+  if (!row) {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const v = JSON.stringify({ jwk: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64uB(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))) });
+    await sql`insert into app_keys (k, v) values ('vapid', ${v}) on conflict (k) do nothing`;
+    [row] = await sql`select v from app_keys where k = 'vapid'`;
+  }
+  const d = JSON.parse(row.v);
+  vapidCache = { pub: d.pub, key: await crypto.subtle.importKey('jwk', d.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) };
+  return vapidCache;
+}
+async function vapidJwt(aud, v) {
+  const head = b64uB(bytes(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const body = b64uB(bytes(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: Deno.env.get('PUSH_CONTACT') || 'https://jp-softwar3.github.io/barberia-obregon/' })));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, v.key, bytes(`${head}.${body}`)));
+  return `${head}.${body}.${b64uB(sig)}`;
+}
+/** Manda el aviso a todos los teléfonos suscritos (o sólo a uno); borra los que ya no existen. */
+async function pushAll(msg, onlyEndpoint = null) {
+  const subs = onlyEndpoint ? await sql`select * from push_subs where endpoint = ${onlyEndpoint}` : await sql`select * from push_subs`;
+  if (!subs.length) return 0;
+  const v = await vapid();
+  const payload = bytes(JSON.stringify(msg));
+  let sent = 0;
+  await Promise.allSettled(subs.map(async (s) => {
+    const aud = new URL(s.endpoint).origin;
+    const body = await encryptPush(unb64uB(s.p256dh), unb64uB(s.auth), payload);
+    const r = await fetch(s.endpoint, {
+      method: 'POST',
+      headers: { TTL: '86400', Urgency: 'high', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', Authorization: `vapid t=${await vapidJwt(aud, v)}, k=${v.pub}` },
+      body,
+    });
+    if (r.status === 404 || r.status === 410) await sql`delete from push_subs where id = ${s.id}`;
+    else if (r.ok) sent++;
+    else console.error('push', r.status, await r.text().catch(() => ''));
+  }));
+  return sent;
+}
+const h12 = (m) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m < 720 ? 'am' : 'pm'}`;
+const DSHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'], MSHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function dayRel(date) {
+  const t = today(), d = new Date(date + 'T12:00:00Z');
+  const tm = new Date(t + 'T12:00:00Z');
+  const diff = Math.round((d - tm) / 86400000);
+  return diff === 0 ? 'Hoy' : diff === 1 ? 'Mañana' : `${DSHORT[d.getUTCDay()]} ${d.getUTCDate()} ${MSHORT[d.getUTCMonth()]}`;
+}
+/** El aviso (limpio) de lo que acaba de pasar, o null si no hay que avisar. */
+function pushEventFor(method, path, body, data, res) {
+  if (method !== 'POST' || !res?.ok) return null;
+  const barber = (id) => data.barbers.find((b) => b.id === id)?.name || '';
+  if (path === 'book') {
+    const a = data.appts.find((x) => x.code === res.code);
+    if (!a) return null;
+    const who = [a.client_name, `${dayRel(a.date)} · ${h12(a.start)}`, barber(a.barber_id)].filter(Boolean).join(' · ');
+    return { title: body.replace ? 'Cita cambiada' : 'Nueva cita', body: body.replace ? `${a.client_name} · ahora ${dayRel(a.date)} · ${h12(a.start)}` : who, tag: 'cita-' + a.id, url: './admin#agenda' };
+  }
+  const m = path.match(/^cita\/([A-Za-z0-9]+)\/cancelar$/);
+  if (m) {
+    const a = data.appts.find((x) => x.code === m[1].toUpperCase());
+    if (!a) return null;
+    return { title: 'Cita cancelada', body: [a.client_name, `${dayRel(a.date)} · ${h12(a.start)}`, barber(a.barber_id)].filter(Boolean).join(' · '), tag: 'cita-' + a.id, url: './admin#agenda' };
+  }
+  return null;
+}
+/** admin/push/key · admin/push/subscribe · admin/push/unsubscribe · admin/push/test */
+async function pushRoute(path, body, me) {
+  if (path === 'admin/push/key') return { ok: true, key: (await vapid()).pub };
+  const s = body?.subscription || {};
+  const endpoint = String(s.endpoint || body?.endpoint || '');
+  if (!/^https:\/\//.test(endpoint)) throw err('No se recibió el teléfono para los avisos.', 422);
+  if (path === 'admin/push/unsubscribe') {
+    await sql`delete from push_subs where endpoint = ${endpoint}`;
+    return { ok: true };
+  }
+  if (path === 'admin/push/subscribe') {
+    const p256dh = String(s.keys?.p256dh || ''), auth = String(s.keys?.auth || '');
+    if (!p256dh || !auth) throw err('El navegador no dio las llaves para los avisos.', 422);
+    await sql`insert into push_subs (endpoint, p256dh, auth, user_id) values (${endpoint}, ${p256dh}, ${auth}, ${me.id})
+      on conflict (endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth, user_id = excluded.user_id`;
+    return { ok: true };
+  }
+  if (path === 'admin/push/test') {
+    const n = await pushAll({ title: 'Nueva cita', body: 'Juan Pérez · Hoy · 5:30 pm · Luis', tag: 'test', url: './admin#agenda' }, endpoint);
+    if (!n) throw err('No se pudo mandar el aviso a este teléfono. Desactiva y vuelve a activar los avisos.', 422);
+    return { ok: true };
+  }
+  throw err('No encontrado', 404);
+}
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'apikey, authorization, content-type, x-client-info, x-user-token',
@@ -683,12 +808,14 @@ Deno.serve(async (req) => {
     const ct = req.headers.get('content-type') || '';
     if (method === 'POST' && ct.includes('multipart/form-data')) body = await req.formData();
     else if (method === 'POST' && ct.includes('json')) body = await req.json().catch(() => ({}));
+    if (path.startsWith('admin/push/')) return json(await pushRoute(path, body, me));
     // Se cargan las citas de los últimos 60 días (o desde la semana que se pide) y las del código consultado
     const qd = url.searchParams.get('date') || '';
     let from = new Date(nowMs() - 60 * 86400000).toISOString().slice(0, 10);
     if (/^\d{4}-\d{2}-\d{2}$/.test(qd) && qd < from) from = new Date(Date.parse(qd) - 7 * 86400000).toISOString().slice(0, 10);
     const code = (url.searchParams.get('c') || path.match(/^cita\/([A-Za-z0-9]+)\//)?.[1] || (typeof body?.get === 'function' ? '' : body?.replace) || '').toUpperCase();
     const write = method === 'POST';
+    let evt = null;
     const out = await sql.begin(async (db: Any) => {
       // Una escritura a la vez: dos clientes no pueden tomar el mismo horario
       if (write) await db`lock table appointments in share row exclusive mode`;
@@ -698,8 +825,15 @@ Deno.serve(async (req) => {
       const res = path.startsWith('boot/') ? api.boot(path.slice(5)) : await api.route(method, path, url.searchParams, body);
       if (path === 'boot/agenda') res.user = me.name || me.username;
       if (write) await persist(db, before, data);
+      evt = pushEventFor(method, path, body, data, res);
       return res;
     });
+    // Aviso a los teléfonos del panel, ya guardada la cita (sin hacer esperar al cliente)
+    if (evt) {
+      const p = pushAll(evt).catch((e) => console.error('push', e));
+      const rt = (globalThis as Any).EdgeRuntime;
+      if (rt?.waitUntil) rt.waitUntil(p); else await p;
+    }
     return json(out);
   } catch (e) {
     const status = (e as Any)?.status;

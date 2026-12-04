@@ -481,6 +481,37 @@
     try { new Notification(title, opts); return true; } catch { return false; }
   }
 
+  // ---------- Avisos push: los manda el servidor y llegan aunque la app esté cerrada ----------
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && notifySupported();
+  const keyBytes = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const swReady = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, rej) => setTimeout(() => rej(new Error('La app todavía no está lista. Recarga la página e inténtalo de nuevo.')), 8000))]);
+  const sameKey = (buf, key) => { if (!buf) return false; const a = new Uint8Array(buf); return a.length === key.length && a.every((x, i) => x === key[i]); };
+  /** Registra este teléfono en el servidor para recibir los avisos (se puede llamar varias veces). */
+  async function pushSubscribe() {
+    if (!pushSupported() || Notification.permission !== 'granted') return false;
+    const reg = await swReady();
+    const key = keyBytes((await api('/api/admin/push/key')).key);
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && !sameKey(sub.options?.applicationServerKey, key)) { await sub.unsubscribe().catch(() => {}); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await api('/api/admin/push/subscribe', { body: { subscription: sub.toJSON() } });
+    return true;
+  }
+  async function pushUnsubscribe() {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const sub = await reg?.pushManager?.getSubscription();
+    if (!sub) return;
+    try { await api('/api/admin/push/unsubscribe', { body: { endpoint: sub.endpoint } }); } catch { /* el servidor lo borra solo cuando falle */ }
+    await sub.unsubscribe().catch(() => {});
+  }
+  /** Aviso de prueba que sale del servidor hacia este teléfono. */
+  async function pushTest() {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const sub = await reg?.pushManager?.getSubscription();
+    if (!sub) throw new Error('Este teléfono no tiene los avisos activados.');
+    await api('/api/admin/push/test', { body: { endpoint: sub.endpoint } });
+  }
+
   // ---------- Botón de WhatsApp (el mismo en todo el sistema) ----------
   const WA = '<svg class="wa-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.47-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.14.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.92-2.2-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.07c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.7.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2-1.41.25-.7.25-1.29.18-1.41-.08-.13-.28-.2-.57-.35M12.05 21.79h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.86 9.86 0 0 1-1.51-5.26c0-5.45 4.44-9.88 9.89-9.88a9.82 9.82 0 0 1 6.99 2.9 9.82 9.82 0 0 1 2.89 6.99c0 5.45-4.44 9.88-9.88 9.88m8.41-18.3A11.82 11.82 0 0 0 12.05 0C5.5 0 .16 5.34.16 11.89c0 2.1.55 4.14 1.59 5.95L.06 24l6.3-1.65a11.88 11.88 0 0 0 5.68 1.45h.01c6.55 0 11.89-5.34 11.89-11.89a11.82 11.82 0 0 0-3.48-8.41z"/></svg>';
   // Negro en el panel; cls = 'btn-wa' (verde, citas del cliente) o '' (blanco)
@@ -493,6 +524,6 @@
     toast, overlay, confirmDialog, avatar, waLink, slidePill, slideOut, slideIn, reduceMotion, enhanceSelects, enhanceSelect, enhanceCombo, closeDD, BASE, CSRF,
     get openCount() { return openCount; },
     app: { install, standalone, isIOS, get canPrompt() { return !!installEvt; } },
-    notify, notifyOn, notifySupported, NOTIFY_KEY,
+    notify, notifyOn, notifySupported, NOTIFY_KEY, pushSupported, pushSubscribe, pushUnsubscribe, pushTest,
   };
 })();

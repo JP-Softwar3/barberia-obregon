@@ -69,3 +69,19 @@ ALTER TABLE barbers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE appointments ENABLE ROW LEVEL SECURITY;
 
 INSERT INTO settings (k, v) VALUES ('schema_v', '6') ON CONFLICT (k) DO NOTHING;
+
+-- Avisos push del panel: teléfonos suscritos y llaves VAPID (las crea la función la primera vez)
+CREATE TABLE IF NOT EXISTS push_subs (
+  id BIGSERIAL PRIMARY KEY,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_id BIGINT,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS app_keys (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
+);
+ALTER TABLE push_subs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_keys ENABLE ROW LEVEL SECURITY;
