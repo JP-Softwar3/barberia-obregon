@@ -1,7 +1,7 @@
 /* Service worker: permite instalar la página como app (iPhone y Android)
    y abrirla sin conexión con lo último que se vio. Los datos (/api/) siempre
    se piden en vivo. */
-const CACHE = 'barberia-v3';
+const CACHE = 'barberia-v4';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -28,15 +28,19 @@ self.addEventListener('fetch', (e) => {
     })());
     return;
   }
-  // Lo demás (las páginas): primero la red para ver siempre lo más nuevo; sin conexión, lo guardado
+  // Lo demás (las páginas): primero la red para ver siempre lo más nuevo; sin conexión o si la red
+  // tarda más de 4 s (datos móviles lentos), lo guardado
   e.respondWith((async () => {
-    try {
-      const res = await fetch(r);
-      if (res.ok && res.type === 'basic') {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(r, copy)).catch(() => {});
-      }
+    // La copia se actualiza en cuanto llegue la red, aunque ya se haya mostrado la guardada
+    const net = fetch(r).then((res) => {
+      if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(r, copy)).catch(() => {}); }
       return res;
+    });
+    e.waitUntil(net.catch(() => {}));
+    try {
+      return await Promise.race([net, new Promise((_, rej) => setTimeout(async () => {
+        if (await caches.match(r, { ignoreSearch: r.mode === 'navigate' })) rej(new Error('lenta')); // hay copia: no se espera más
+      }, 4000))]);
     } catch (err) {
       const hit = await caches.match(r, { ignoreSearch: r.mode === 'navigate' });
       if (hit) return hit;

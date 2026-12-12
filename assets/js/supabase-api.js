@@ -27,11 +27,19 @@
       headers['Content-Type'] = 'application/json';
       if (typeof body !== 'string') body = JSON.stringify(body);
     }
-    return realFetch(FN + path, { method: opts.method || (body ? 'POST' : 'GET'), headers, body });
+    // Nunca esperar para siempre (redes móviles lentas o que se traban): 20 s, o 60 s si se sube una foto
+    const ctl = 'AbortController' in window ? new AbortController() : null;
+    const t = ctl && setTimeout(() => ctl.abort(), body instanceof FormData ? 60000 : 20000);
+    try {
+      return await realFetch(FN + path, { method: opts.method || (body ? 'POST' : 'GET'), headers, body, signal: ctl?.signal });
+    } finally { clearTimeout(t); }
   }
   async function callJson(path, body) {
     let r;
-    try { r = await callFn(path, body ? { body } : {}); } catch { throw new Error('Sin conexión. Revisa tu internet e inténtalo de nuevo.'); }
+    try { r = await callFn(path, body ? { body } : {}); } catch (e) {
+      window.SB_NET = e?.name === 'AbortError' ? 'a tiempo los datos del servidor (Supabase)' : 'los datos del servidor (Supabase)';
+      throw new Error(e?.name === 'AbortError' ? 'El servidor tardó demasiado en contestar. Revisa tu señal e inténtalo de nuevo.' : 'Sin conexión con el servidor. Revisa tu internet e inténtalo de nuevo.');
+    }
     const d = await r.json().catch(() => ({}));
     if (!r.ok || d.ok === false) throw Object.assign(new Error(d.error || 'No se pudo conectar. Revisa tu internet.'), { status: r.status });
     return d;
@@ -105,6 +113,7 @@
   function form(html, focus, send) {
     return new Promise((resolve) => {
       const el = screen(html);
+      window.SB_DONE?.(); // ya se ve algo con qué trabajar
       const f = el.querySelector('form');
       // El teclado no se abre solo: se toca el campo para escribir
       f.addEventListener('submit', async (e) => {
@@ -153,11 +162,26 @@
       <button class="btn btn-primary btn-lg btn-block" type="submit">Crear y entrar</button>
     </form>`, '[name=name]', (f) => callJson('auth/setup', { name: f.name.value.trim(), username: f.username.value.trim(), password: f.password.value, password2: f.password2.value }));
 
-  const loadScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.body.appendChild(s); });
+  // Un script que no llega en 15 s se vuelve a pedir una vez; si tampoco, se avisa (nunca pantalla en blanco)
+  const loadOne = (src) => new Promise((res, rej) => {
+    const s = document.createElement('script');
+    const t = setTimeout(() => { s.remove(); rej(new Error('timeout')); }, 15000);
+    s.src = src;
+    s.onload = () => { clearTimeout(t); res(); };
+    s.onerror = () => { clearTimeout(t); s.remove(); rej(new Error('error')); };
+    document.body.appendChild(s);
+  });
+  async function loadScripts(scripts) {
+    for (const src of scripts) {
+      if (src.includes('common.js') && window.UI) continue;
+      try { await loadOne(src); } catch { try { await loadOne(src + (src.includes('?') ? '&' : '?') + 'r=' + Date.now()); } catch { window.SB_NET = 'los scripts de la app'; throw new Error('No se pudieron descargar los archivos de la app. Revisa tu señal e inténtalo de nuevo.'); } }
+    }
+  }
   function retry(msg) {
     return new Promise((res) => {
       const el = screen(`<div class="sb-card sb-center"><h1>No se pudo cargar</h1><p class="sb-sub">${esc(msg || 'Revisa tu conexión a internet.')}</p>
         <button class="btn btn-primary btn-lg btn-block" type="button">Intentar de nuevo</button></div>`);
+      window.SB_DONE?.();
       el.querySelector('button').addEventListener('click', () => { loading(); res(); });
     });
   }
@@ -170,7 +194,9 @@
       const cached = kind === 'book' ? readBoot() : null;
       if (cached?.barbers?.length) {
         window.BOOK_BOOT = cached;
-        for (const src of scripts) await loadScript(src);
+        for (;;) { try { await loadScripts(scripts); break; } catch (ex) { await retry(ex.message); } }
+        clearScreen();
+        window.SB_DONE?.();
         const fresh = early || callJson('boot/book');
         early = null;
         fresh.then((b) => {
@@ -210,8 +236,9 @@
           if (main) main.innerHTML = '<div class="done"><h2>Muy pronto</h2><p>Estamos preparando las reservas en línea. Mientras tanto, llámanos para agendar tu cita.</p></div>';
         }
       }
-      for (const src of scripts) await loadScript(src);
+      for (;;) { try { await loadScripts(scripts); break; } catch (ex) { await retry(ex.message); loading(kind); } }
       clearScreen();
+      window.SB_DONE?.();
     },
     /** El pase venció a media operación: se vuelve a pedir y se recarga. */
     async relogin(msg) {
